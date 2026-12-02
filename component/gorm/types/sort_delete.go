@@ -1,4 +1,4 @@
-package gormx
+package types
 
 import (
 	"database/sql"
