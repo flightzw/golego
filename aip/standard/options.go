@@ -1,4 +1,4 @@
-package aip
+package standard
 
 import (
 	"go.einride.tech/aip/filtering"

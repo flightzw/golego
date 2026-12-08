@@ -10,26 +10,33 @@ Go 版本要求：1.26.11 或更高版本，与 `go.mod` 保持一致。
 go get github.com/flightzw/golego
 ```
 
+AIP 查询分别提供两个独立模块，按需安装；各模块包含自己的 GORM 适配器：
+
+```bash
+go get github.com/flightzw/golego/aip/lite
+go get github.com/flightzw/golego/aip/standard
+```
+
 ## 组件
 
-| 包路径（相对于模块根目录） | 功能 |
+| 包路径（相对于仓库根目录） | 功能 |
 | --- | --- |
-| `aip` | 列表查询选项、分页参数解析和过滤表达式解析 |
-| `aip/gorm` | 将 AIP 过滤和排序转换为 GORM scope，执行分页查询 |
+| [`aip/lite`](aip/lite/README.md) | 独立模块：AND 过滤、字段类型校验、in/between、分页与 GORM 适配 |
+| [`aip/standard`](aip/standard/README.md) | 独立模块：上游 AIP 过滤与排序解析、分页与 GORM 适配 |
 | `component/gorm/types` | 扩展 GORM 软删除，支持写入 `deleted_id` |
 | `component/kratos/middleware/validate` | 使用 Protovalidate 校验 Protobuf 请求 |
 | `component/kratos/handler/scalar` | 注册 Scalar API 文档页面和 OpenAPI 规范路由 |
 
 ## 分页查询
 
-以下示例接收已初始化的 GORM 数据库连接：
+以下示例使用 standard 模块，接收已初始化的 GORM 数据库连接：
 
 ```go
 package example
 
 import (
-    "github.com/flightzw/golego/aip"
-    aipgorm "github.com/flightzw/golego/aip/gorm"
+    aip "github.com/flightzw/golego/aip/standard"
+    aipgorm "github.com/flightzw/golego/aip/standard/dialect/gorm"
     "gorm.io/gorm"
 )
 
@@ -50,13 +57,13 @@ func ListUsers(db *gorm.DB) ([]User, int64, error) {
 
 `FindByPage` 返回当前页数据对应的查询错误和满足过滤条件的记录总数。负数偏移量按 0 处理，非正数条数使用 `aip.DefaultPageSize`，默认为 20。
 
-对于实现 `aip.Request` 接口的请求，可使用 `aip.ParsePaginationOptions` 生成查询选项。接口需要提供 `GetPage()`、`GetPageSize()`、`GetSort()` 和 `GetOrder()` 方法；页码和每页条数类型为 `int32`，排序字段和方向类型为 `string`。参数为零值时，默认使用第 1 页、每页 20 条和 `id asc` 排序。调用方应校验页码、条数的有效范围，并设置合理的条数上限。
+对于实现 `aip.Request` 接口的请求，可使用 `aip.ParsePaginationOptions` 生成查询选项。接口需要提供 `GetPage()`、`GetPageSize()`、`GetSort()` 和 `GetOrder()` 方法；页码和每页条数类型为 `int32`，排序字段和方向类型为 `string`。参数为零值时，默认使用第 1 页、每页 20 条和 `id desc` 排序。两模块的默认配置分别由 lite、standard 自身维护，互不影响。
 
 ## 过滤与排序
 
 - 使用 `aip.ParseFilter` 配合 `filtering.Declarations` 解析过滤表达式，再通过 `aip.ListFilter` 传入分页查询。
 - 使用 `ordering.OrderBy` 解析排序规则，再通过 `aip.ListOrderBy` 传入分页查询。
-- 也可直接通过 `db.Scopes(...)` 使用 `aip/gorm` 的 `ApplyFilter` 和 `ApplyOrderBy`。
+- 也可直接通过 `db.Scopes(...)` 使用 `aip/standard/dialect/gorm` 的 `ApplyFilter` 和 `ApplyOrderBy`。
 - `WithFilterFieldMap` 和 `WithOrderByFieldMap` 可将公开字段映射到数据库列；字段映射不是白名单，调用方需要自行校验允许查询的字段。
 
 过滤适配支持逻辑组合、比较、字符串包含以及时间戳和时长操作数。不支持的过滤表达式或无效列路径会写入 `db.Error`，可通过 `errors.Is(err, aipgorm.ErrInvalidQuery)` 判断查询转换错误。过滤值使用绑定参数，列名使用标识符引用。
@@ -94,8 +101,10 @@ type User struct {
 ## 开发检查
 
 ```bash
-go test ./...
+GOWORK=off go test ./...
+GOWORK=off go -C aip/lite test ./...
+GOWORK=off go -C aip/standard test ./...
 golangci-lint run
 ```
 
-仓库提供 `.golangci.yaml`，需使用支持 v2 配置的 golangci-lint。当前尚未包含测试文件，`go test ./...` 可用于检查各包是否编译通过。
+仓库提供 `.golangci.yaml`，需使用支持 v2 配置的 golangci-lint。根模块的 `go test ./...` 不会遍历嵌套模块，应分别运行上述三个测试命令。

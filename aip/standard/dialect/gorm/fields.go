@@ -1,5 +1,5 @@
-// Package gorm adapts parsed AIP filters and ordering to GORM scopes.
-package gorm
+// package aipgorm adapts parsed AIP filters and ordering to GORM scopes.
+package aipgorm
 
 import (
 	"fmt"

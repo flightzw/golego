@@ -1,4 +1,4 @@
-package aip
+package standard
 
 import (
 	"fmt"
@@ -6,8 +6,6 @@ import (
 	"go.einride.tech/aip/filtering"
 	"go.einride.tech/aip/ordering"
 )
-
-var DefaultPageSize int32 = 20
 
 type Request interface {
 	GetPage() int32
@@ -17,28 +15,27 @@ type Request interface {
 }
 
 func ParsePaginationOptions(req Request) ([]ListOption, error) {
-	page, size := req.GetPage(), req.GetPageSize()
-	if page == 0 {
-		page = 1
-	}
-	if size == 0 {
-		size = DefaultPageSize
-	}
-	offset := int64(page-1) * int64(size)
-	sort, direction := req.GetSort(), req.GetOrder()
+	var (
+		sort, direction = req.GetSort(), req.GetOrder()
+		page            = max(1, req.GetPage())
+		pageSize        = min(req.GetPageSize(), MaxPageSizeLimit)
+	)
 	if sort == "" {
-		sort = "id"
+		sort = DefaultSortField
 	}
 	if direction == "" {
-		direction = "asc"
+		direction = DefaultOrderDirection
+	}
+	if pageSize < 1 {
+		pageSize = DefaultPageSize
 	}
 	var orderBy ordering.OrderBy
 	if err := orderBy.UnmarshalString(sort + " " + direction); err != nil {
 		return nil, fmt.Errorf("invalid sort rule: %w", err)
 	}
 	return []ListOption{
-		ListOffset(int(offset)),
-		ListLimit(int(size)),
+		ListOffset(int(int64(page-1) * int64(pageSize))),
+		ListLimit(int(pageSize)),
 		ListOrderBy(orderBy),
 	}, nil
 }
