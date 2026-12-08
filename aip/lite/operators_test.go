@@ -10,16 +10,17 @@ import (
 
 func TestDefaultFieldOperators(t *testing.T) {
 	for _, tc := range []struct {
-		typ   lite.Type
-		value string
+		typ     lite.Type
+		value   string
+		declare func(string, ...lite.IdentOption) lite.DeclarationOption
 	}{
-		{lite.TypeString, `"alice"`}, {lite.TypeBool, "true"},
-		{lite.TypeInt64, "18"}, {lite.TypeUint64, "18"}, {lite.TypeFloat64, "1.5"},
-		{lite.TypeDateTime, `"2026-12-08T00:00:00Z"`},
-		{lite.TypeDate, `"2026-12-08"`},
+		{lite.TypeString, `"alice"`, lite.DeclareStringIdent}, {lite.TypeBool, "true", lite.DeclareBoolIdent},
+		{lite.TypeInt64, "18", lite.DeclareInt64Ident}, {lite.TypeUint64, "18", lite.DeclareUint64Ident}, {lite.TypeFloat64, "1.5", lite.DeclareFloat64Ident},
+		{lite.TypeDateTime, `"2026-12-08T00:00:00Z"`, lite.DeclareDateTimeIdent},
+		{lite.TypeDate, `"2026-12-08"`, lite.DeclareDateIdent},
 	} {
 		t.Run(fmt.Sprint(tc.typ), func(t *testing.T) {
-			declarations, err := lite.NewDeclarations(lite.DeclareIdent("field", tc.typ))
+			declarations, err := lite.NewDeclarations(tc.declare("field"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,11 +45,11 @@ func TestDefaultFieldOperators(t *testing.T) {
 
 func TestFieldOperatorOverrides(t *testing.T) {
 	declarations, err := lite.NewDeclarations(
-		lite.DeclareIdent("name", lite.TypeString,
+		lite.DeclareStringIdent("name",
 			lite.WithOperators(lite.OpEqual, lite.OpHasPrefix)),
-		lite.DeclareIdent("age", lite.TypeInt64,
+		lite.DeclareInt64Ident("age",
 			lite.WithOperators(lite.OpGreaterEqual, lite.OpLessEqual)),
-		lite.DeclareIdent("interval", lite.TypeDateTime, lite.WithOperators(lite.OpBetween)),
+		lite.DeclareDateTimeIdent("interval", lite.WithOperators(lite.OpBetween)),
 		lite.DeclareIdent("ids", lite.TypeInt64, lite.WithOperators(lite.OpIn)),
 		lite.DeclareIdent("closed", lite.TypeInt64, lite.WithOperators()),
 		lite.DeclareIdent("free", lite.TypeInt64),
@@ -141,7 +142,7 @@ func TestOperatorOptionCopyAndReuse(t *testing.T) {
 }
 
 func TestBetweenOperatorIsIndependent(t *testing.T) {
-	declarations, err := lite.NewDeclarations(lite.DeclareIdent("age", lite.TypeInt64,
+	declarations, err := lite.NewDeclarations(lite.DeclareInt64Ident("age",
 		lite.WithOperators(lite.OpBetween)))
 	if err != nil {
 		t.Fatal(err)

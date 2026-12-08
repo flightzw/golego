@@ -36,12 +36,12 @@ type User struct {
 
 func ListUsers(db *gorm.DB, filterText string) ([]User, int64, error) {
     declarations, err := lite.NewDeclarations(
-        lite.DeclareIdent("id", lite.TypeInt64),
-        lite.DeclareIdent("name", lite.TypeString),
-        lite.DeclareIdent("age", lite.TypeInt64),
-        lite.DeclareIdent("status", lite.TypeString),
-        lite.DeclareIdent("active", lite.TypeBool),
-        lite.DeclareIdent("created_at", lite.TypeDateTime),
+        lite.DeclareInt64Ident("id"),
+        lite.DeclareStringIdent("name"),
+        lite.DeclareInt64Ident("age"),
+        lite.DeclareStringIdent("status"),
+        lite.DeclareBoolIdent("active"),
+        lite.DeclareDateTimeIdent("created_at"),
     )
     if err != nil {
         return nil, 0, err
@@ -77,7 +77,7 @@ name : "ali" AND between(age, 18, 60) AND in(status, "active", "pending")
 
 ## 字段与操作
 
-`DeclareIdent` 注册过滤字段白名单；未知字段、非法类型和重复注册均报错。字符串使用双引号和 JSON 转义，比较右侧只能是字面量。
+`DeclareIdent` 注册过滤字段白名单；未知字段、非法类型和重复注册均报错。可用 `Declare<Type>Ident` 省略类型参数：`DeclareStringIdent`、`DeclareInt64Ident`、`DeclareUint64Ident`、`DeclareFloat64Ident`、`DeclareBoolIdent`、`DeclareDateTimeIdent`、`DeclareDateIdent`，均支持 `WithOperators`。字符串使用双引号和 JSON 转义，比较右侧只能是字面量。
 
 | 类型 | 支持操作 |
 | --- | --- |
@@ -89,11 +89,11 @@ name : "ali" AND between(age, 18, 60) AND in(status, "active", "pending")
 省略 WithOperators 时开放该类型全部基本操作；显式配置替换默认集合，空参数表示禁用全部操作：
 
 ```go
-lite.DeclareIdent("name", lite.TypeString,
+lite.DeclareStringIdent("name",
     lite.WithOperators(lite.OpEqual, lite.OpHasPrefix)),
-lite.DeclareIdent("age", lite.TypeInt64,
+lite.DeclareInt64Ident("age",
     lite.WithOperators(lite.OpGreaterEqual, lite.OpLess)),
-lite.DeclareIdent("hidden", lite.TypeString, lite.WithOperators()),
+lite.DeclareStringIdent("hidden", lite.WithOperators()),
 ```
 
 操作常量为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpIn`、`OpBetween`，以及以下字符串操作：
@@ -125,8 +125,8 @@ lite.DeclareIdent("hidden", lite.TypeString, lite.WithOperators()),
 ```go
 declarations, err := lite.NewDeclarations(
     lite.WithTimeLayout(time.DateTime, time.UTC),
-    lite.DeclareIdent("created_at", lite.TypeDateTime),
-    lite.DeclareIdent("updated_at", lite.TypeDateTime),
+    lite.DeclareDateTimeIdent("created_at"),
+    lite.DeclareDateTimeIdent("updated_at"),
 )
 ```
 

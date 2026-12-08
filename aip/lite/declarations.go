@@ -110,6 +110,41 @@ func DeclareIdent(field string, typ Type, options ...IdentOption) DeclarationOpt
 	}
 }
 
+// DeclareStringIdent registers a TypeString field with optional operation rules.
+func DeclareStringIdent(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeString, options...)
+}
+
+// DeclareInt64Ident registers a TypeInt64 field with optional operation rules.
+func DeclareInt64Ident(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeInt64, options...)
+}
+
+// DeclareUint64Ident registers a TypeUint64 field with optional operation rules.
+func DeclareUint64Ident(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeUint64, options...)
+}
+
+// DeclareFloat64Ident registers a TypeFloat64 field with optional operation rules.
+func DeclareFloat64Ident(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeFloat64, options...)
+}
+
+// DeclareBoolIdent registers a TypeBool field with optional operation rules.
+func DeclareBoolIdent(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeBool, options...)
+}
+
+// DeclareDateTimeIdent registers a TypeDateTime field with optional operation rules.
+func DeclareDateTimeIdent(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeDateTime, options...)
+}
+
+// DeclareDateIdent registers a TypeDate field with optional operation rules.
+func DeclareDateIdent(field string, options ...IdentOption) DeclarationOption {
+	return DeclareIdent(field, TypeDate, options...)
+}
+
 func defaultOperators(typ Type) map[Operator]bool {
 	operators := map[Operator]bool{OpEqual: true, OpNotEqual: true, OpIn: true}
 	if typ == TypeString {
