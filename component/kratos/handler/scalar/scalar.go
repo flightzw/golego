@@ -13,7 +13,7 @@ type Server interface {
 	HandleFunc(path string, h http.HandlerFunc)
 }
 
-type ScalarConfig struct {
+type Config struct {
 	Port    string // Port to serve the scalar docs
 	Docs    []byte // OpenAPI spec in bytes
 	Path    string // Path to serve the scalar docs
@@ -30,12 +30,13 @@ func UseDefaultScalarOptions(title string) []scalargo.Option {
 	return []scalargo.Option{
 		scalargo.WithTheme(scalargo.ThemeKepler),
 		scalargo.WithShowToolbar(scalargo.ShowToolbarLocalhost),
+		scalargo.WithOrderSchemaPropertiesBy(scalargo.SchemaPropertiesOrderPreserve),
 		scalargo.WithMetaDataOpts(scalargo.WithTitle(title)),
 		WithLocalization("zh-CN"),
 	}
 }
 
-func RegisterScalarDocHTTPServer(s Server, cfg ScalarConfig, opts ...scalargo.Option) {
+func RegisterScalarDocHTTPServer(s Server, cfg Config, opts ...scalargo.Option) {
 	if cfg.SpecURL != "" {
 		specURL, err := url.Parse(cfg.SpecURL)
 		if err != nil {
