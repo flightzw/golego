@@ -92,11 +92,32 @@ type User struct {
 
 ### Scalar 文档
 
-调用 `scalar.RegisterScalarDocHTTPServer` 注册文档路由，服务对象需实现 `HandleFunc(path string, h http.HandlerFunc)`。
+调用 `scalar.RegisterScalarDocHTTPServer` 注册文档路由，服务对象需实现 `HandleFunc(path string, h http.HandlerFunc)`。该函数返回 `error`，调用方应在启动时处理；配置校验和页面生成失败时不会注册路由。
 
-`ScalarConfig.Docs` 提供 OpenAPI 文档内容，`Path` 指定文档页面路径。设置 `SpecURL` 时会在该 URL 的路径上注册规范内容处理器，并让页面通过该 URL 加载规范；未设置时直接将规范内容嵌入页面。`Port` 用于输出访问地址日志，服务监听由调用方配置。
+`scalar.Config.Docs` 提供 JSON 或 YAML 格式的 OpenAPI 文档，`Path` 指定文档页面路径。`SpecURL` 的行为如下：
+
+- 未设置：必须提供 `SpecPath` 和非空的 `Docs`；页面通过 `http://localhost:<Port><SpecPath>` 加载原始规范。
+- 绝对 HTTP(S) URL：页面通过该地址加载规范；未设置 `SpecPath` 时不要求提供 `Docs`。
+- 本地路径或相对 URL（如 `/openapi.json`）：当前依赖不支持，注册时返回错误。
+
+`SpecPath` 控制规范接口：设置为 `/openapi.json` 时，在该路径返回 `Docs` 的原始内容，并根据内容设置 JSON 或 YAML 的响应类型。设置后必须提供非空的 `Docs`；规范接口不解析或校验文档格式。`SpecURL` 非空时优先使用该地址，不影响 `SpecPath` 的注册。
+
+页面路径和规范接口路径必须是无查询参数、片段或路由占位符的绝对路径，且不能相同。调用方需确保它们不与服务器已有路由冲突。`Port` 必填，范围为 1–65535，用于 localhost 规范地址和访问日志，不配置服务监听；应与 HTTP 服务监听端口一致。默认地址中的 localhost 指浏览器所在机器，从其他机器、HTTPS 或反向代理访问时，应通过 `SpecURL` 指定浏览器可访问的规范地址。
 
 可通过 `scalar.UseDefaultScalarOptions(title)` 使用默认主题、页面标题和简体中文配置。
+
+```go
+if err := scalar.RegisterScalarDocHTTPServer(server, scalar.Config{
+    Port:     "8000",
+    Path:     "/docs",
+    SpecPath: "/openapi.json",
+    Docs:     openAPIDocs,
+}, scalar.UseDefaultScalarOptions("API 文档")...); err != nil {
+    return err
+}
+```
+
+页面直接使用 `scalargo.NewV2` 在注册时生成一次，保留依赖的渲染模式和自定义脚本。所有规范均由浏览器通过 URL 加载，不再使用可能丢失顶层 `security`、`x-*` 等字段的内嵌转换。URL 模式下依赖不会执行 `WithSpecModifier`；需要修改规范时，应在注册前修改 `Docs` 或 URL 对应的文档。规范接口保存 `Docs` 的副本，后续修改原始 `Docs` 或 options 不会更新页面或规范接口。
 
 ## 开发检查
 
