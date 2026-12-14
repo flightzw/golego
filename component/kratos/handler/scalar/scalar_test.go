@@ -10,9 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	scalargo "github.com/bdpiprava/scalar-go"
-	"github.com/bdpiprava/scalar-go/model"
 	"github.com/flightzw/golego/component/kratos/handler/scalar"
+	scalargo "github.com/flightzw/golego/scalar"
 )
 
 const spec = `{"openapi":"3.0.3","info":{"title":"Test","version":"1"},"paths":{},"security":[{"bearerAuth":[]}],"x-marker":"preserve-me"}`
@@ -37,22 +36,39 @@ func get(mux server, path string) *httptest.ResponseRecorder {
 }
 
 func TestLocalAccessURLs(t *testing.T) {
-	var output bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&output)
-	t.Cleanup(func() { log.SetOutput(previous) })
-	register(t, newServer(), scalar.Config{
-		Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec),
-	})
-	for _, want := range []string{"http://localhost:8000/docs", "http://localhost:8000/openapi.json"} {
-		if !strings.Contains(output.String(), want) {
-			t.Errorf("missing URL %s in logs: %s", want, output.String())
+	t.Run("with port", func(t *testing.T) {
+		var output bytes.Buffer
+		previous := log.Writer()
+		log.SetOutput(&output)
+		t.Cleanup(func() { log.SetOutput(previous) })
+		register(t, newServer(), scalar.Config{
+			Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec),
+		})
+		for _, want := range []string{"http://localhost:8000/docs", "http://localhost:8000/openapi.json"} {
+			if !strings.Contains(output.String(), want) {
+				t.Errorf("missing URL %s in logs: %s", want, output.String())
+			}
 		}
-	}
+	})
+
+	t.Run("without port", func(t *testing.T) {
+		var output bytes.Buffer
+		previous := log.Writer()
+		log.SetOutput(&output)
+		t.Cleanup(func() { log.SetOutput(previous) })
+		register(t, newServer(), scalar.Config{
+			Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec),
+		})
+		for _, want := range []string{"'/docs'", "'/openapi.json'"} {
+			if !strings.Contains(output.String(), want) {
+				t.Errorf("missing path %s in logs: %s", want, output.String())
+			}
+		}
+	})
 }
 
 func TestInvalidPortDoesNotRegisterRoutes(t *testing.T) {
-	for _, port := range []string{"", "0", "-1", "65536", "http", ":8000"} {
+	for _, port := range []string{"0", "-1", "65536", "http", ":8000"} {
 		t.Run(port, func(t *testing.T) {
 			mux := newServer()
 			if err := scalar.RegisterScalarDocHTTPServer(mux, scalar.Config{
@@ -69,51 +85,62 @@ func TestInvalidPortDoesNotRegisterRoutes(t *testing.T) {
 	}
 }
 
-func TestPageUsesScalarGoRenderer(t *testing.T) {
-	for _, mode := range []scalargo.RenderMode{scalargo.RenderModeJavaScriptAPI, scalargo.RenderModeDataAttribute} {
-		t.Run(string(mode), func(t *testing.T) {
-			opts := append(scalar.UseDefaultScalarOptions("Custom title"),
-				scalargo.WithRenderMode(mode),
-				scalargo.WithSpecModifier(func(s *model.Spec) *model.Spec {
-					s.Info.Title = "Modified title"
-					return s
-				}),
-				scalargo.WithCustomBodyJS("console.log('custom script')"),
-			)
-			want, err := scalargo.NewV2(append(append([]scalargo.Option(nil), opts...), scalargo.WithSpecURL("http://localhost:8000/openapi.json"))...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			mux := newServer()
-			register(t, mux, scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts...)
-			w := get(mux, "/docs")
-			if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
-				t.Fatalf("response differs from scalar-go: status=%d headers=%v body=%s", w.Code, w.Header(), w.Body.String())
-			}
-		})
+func TestPageUsesScalarRenderer(t *testing.T) {
+	opts := append(scalar.UseDefaultScalarOptions("Custom title"),
+		nil,
+		scalargo.WithHideModelNames(true),
+		scalargo.WithCustomBodyJS("console.log('custom script')"),
+	)
+	want, err := scalargo.Render(append(append([]scalargo.Option(nil), opts...), scalargo.WithSpecURL("/openapi.json"))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := newServer()
+	register(t, mux, scalar.Config{Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts...)
+	w := get(mux, "/docs")
+	if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Fatalf("response differs from scalar.Render: status=%d headers=%v body=%s", w.Code, w.Header(), w.Body.String())
+	}
+
+	_, tail, ok := strings.Cut(w.Body.String(), "Scalar.createApiReference('#app', ")
+	if !ok {
+		t.Fatal("missing Scalar initialization")
+	}
+	encoded, _, _ := strings.Cut(tail, ")\n")
+	var config map[string]any
+	if err := json.Unmarshal([]byte(encoded), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config["showDeveloperTools"] != "localhost" || config["orderSchemaPropertiesBy"] != "preserve" || config["hideModelNames"] != true {
+		t.Fatalf("unexpected rendered config fields: %#v", config)
+	}
+	loc, ok := config["localization"].(map[string]any)
+	if !ok || loc["locale"] != "zh-CN" {
+		t.Fatalf("unexpected localization config: %#v", config["localization"])
+	}
+	md, ok := config["metaData"].(map[string]any)
+	if !ok || md["title"] != "Custom title" {
+		t.Fatalf("unexpected metaData config: %#v", config["metaData"])
 	}
 }
 
 func TestPageLoadsOriginalSpecFromURL(t *testing.T) {
 	mux := newServer()
 	register(t, mux, scalar.Config{
-		Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec),
-	}, scalargo.WithSpecModifier(func(s *model.Spec) *model.Spec {
-		t.Fatal("URL mode must not convert the spec through scalar-go's model")
-		return s
-	}))
+		Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec),
+	}, scalargo.WithSpecContent("openapi: 3.1.0"))
 	page := get(mux, "/docs").Body.String()
 	_, tail, ok := strings.Cut(page, "Scalar.createApiReference('#app', ")
 	if !ok {
 		t.Fatal("missing Scalar initialization")
 	}
-	encoded, _, _ := strings.Cut(tail, ");")
+	encoded, _, _ := strings.Cut(tail, ")\n")
 	var config map[string]any
 	if err := json.Unmarshal([]byte(encoded), &config); err != nil {
 		t.Fatal(err)
 	}
-	if config["url"] != "http://localhost:8000/openapi.json" || config["content"] != nil {
-		t.Fatalf("expected a URL source without embedded content: %v", config)
+	if config["url"] != "/openapi.json" || config["content"] != nil {
+		t.Fatalf("expected relative URL source without embedded content: %v", config)
 	}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, config["url"].(string), nil))
@@ -133,8 +160,8 @@ func TestOptionsAreNotOverwritten(t *testing.T) {
 	opts := make([]scalargo.Option, 1, 4)
 	opts[0] = scalargo.WithTheme(scalargo.ThemeKepler)
 	a, b := newServer(), newServer()
-	register(t, a, scalar.Config{Port: "8000", Path: "/docs", SpecURL: "https://example.com/DOC_A"}, opts...)
-	register(t, b, scalar.Config{Port: "8000", Path: "/docs", SpecURL: "https://example.com/DOC_B"}, opts...)
+	register(t, a, scalar.Config{Path: "/docs", SpecURL: "https://example.com/DOC_A"}, opts...)
+	register(t, b, scalar.Config{Path: "/docs", SpecURL: "https://example.com/DOC_B"}, opts...)
 	if opts[:cap(opts)][1] != nil {
 		t.Fatal("registration modified caller's option backing array")
 	}
@@ -147,12 +174,40 @@ func TestExternalSpecDoesNotRegisterLocalRoute(t *testing.T) {
 	for _, specURL := range []string{"https://example.com/openapi.json", "https://example.com"} {
 		t.Run(specURL, func(t *testing.T) {
 			mux := newServer()
-			register(t, mux, scalar.Config{Port: "8000", Path: "/docs", SpecURL: specURL})
+			register(t, mux, scalar.Config{Path: "/docs", SpecURL: specURL})
 			if w := get(mux, "/openapi.json"); w.Code != http.StatusNotFound {
 				t.Fatalf("external spec created a local route: %d", w.Code)
 			}
 			if w := get(mux, "/docs"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), specURL) {
 				t.Fatalf("external URL missing from page: %d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestRelativeSpecURL(t *testing.T) {
+	for _, specURL := range []string{"/openapi.json", "/openapi.json?x=1", "./openapi.json", "openapi.json"} {
+		t.Run(specURL, func(t *testing.T) {
+			mux := newServer()
+			register(t, mux, scalar.Config{Path: "/docs", SpecURL: specURL})
+			if w := get(mux, "/openapi.json"); w.Code != http.StatusNotFound {
+				t.Fatalf("relative SpecURL created a local route when SpecPath is empty: %d", w.Code)
+			}
+			w := get(mux, "/docs")
+			if w.Code != http.StatusOK {
+				t.Fatalf("unexpected status: %d", w.Code)
+			}
+			_, tail, ok := strings.Cut(w.Body.String(), "Scalar.createApiReference('#app', ")
+			if !ok {
+				t.Fatal("missing Scalar initialization")
+			}
+			encoded, _, _ := strings.Cut(tail, ")\n")
+			var config map[string]any
+			if err := json.Unmarshal([]byte(encoded), &config); err != nil {
+				t.Fatal(err)
+			}
+			if config["url"] != specURL {
+				t.Fatalf("expected url %q, got %#v", specURL, config["url"])
 			}
 		})
 	}
@@ -170,16 +225,17 @@ func TestSpecPathServesOriginalDocs(t *testing.T) {
 		for _, specURL := range []string{"", "https://example.com/openapi.json"} {
 			t.Run(tc.name+"/"+specURL, func(t *testing.T) {
 				mux := newServer()
-				register(t, mux, scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", SpecURL: specURL, Docs: []byte(tc.docs)}, scalargo.WithSpecModifier(func(s *model.Spec) *model.Spec {
-					s.Info.Title = "Modified title"
-					return s
-				}))
+				register(t, mux, scalar.Config{Path: "/docs", SpecPath: "/openapi.json", SpecURL: specURL, Docs: []byte(tc.docs)})
 				w := get(mux, "/openapi.json")
 				if w.Code != http.StatusOK || w.Body.String() != tc.docs || w.Header().Get("Content-Type") != tc.contentType {
 					t.Fatalf("unexpected spec response: status=%d headers=%v body=%s", w.Code, w.Header(), w.Body.String())
 				}
 				page := get(mux, "/docs")
-				if page.Code != http.StatusOK || (specURL != "" && !strings.Contains(page.Body.String(), specURL)) || (specURL == "" && !strings.Contains(page.Body.String(), "http://localhost:8000/openapi.json")) {
+				wantURL := specURL
+				if wantURL == "" {
+					wantURL = "/openapi.json"
+				}
+				if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), wantURL) {
 					t.Fatalf("SpecPath changed page source: status=%d body=%s", page.Code, page.Body.String())
 				}
 			})
@@ -193,27 +249,24 @@ func TestInvalidConfigDoesNotRegisterRoutes(t *testing.T) {
 		cfg  scalar.Config
 		opts []scalargo.Option
 	}{
-		{name: "empty page", cfg: scalar.Config{Port: "8000", Docs: []byte(spec)}},
-		{name: "relative page", cfg: scalar.Config{Port: "8000", Path: "docs", Docs: []byte(spec)}},
-		{name: "page query", cfg: scalar.Config{Port: "8000", Path: "/docs?x=1", Docs: []byte(spec)}},
-		{name: "page pattern", cfg: scalar.Config{Port: "8000", Path: "/docs/{name}", Docs: []byte(spec)}},
-		{name: "empty docs", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json"}},
-		{name: "missing spec source", cfg: scalar.Config{Port: "8000", Path: "/docs", Docs: []byte(spec)}},
-		{name: "blank docs", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(" \n\t")}},
-		{name: "invalid URL", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "%"}},
-		{name: "unsafe scheme", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "javascript:alert(1)"}},
-		{name: "missing host", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "https:/openapi.json"}},
-		{name: "relative spec", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "openapi.json", Docs: []byte(spec)}},
-		{name: "scheme relative", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "//example.com/openapi.json"}},
-		{name: "local query", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "/openapi.json?x=1", Docs: []byte(spec)}},
-		{name: "local absolute path", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecURL: "/openapi.json", Docs: []byte(spec)}},
-		{name: "render failure", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts: []scalargo.Option{scalargo.WithCDN("javascript:alert(1)")}},
-		{name: "nil option", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts: []scalargo.Option{nil}},
-		{name: "relative spec path", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "openapi.json", Docs: []byte(spec)}},
-		{name: "spec path query", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json?x=1", Docs: []byte(spec)}},
-		{name: "conflicting paths", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/docs", Docs: []byte(spec)}},
-		{name: "spec route needs docs", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", SpecURL: "https://example.com/openapi.json"}},
-		{name: "spec route render failure", cfg: scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts: []scalargo.Option{scalargo.WithCDN("javascript:alert(1)")}},
+		{name: "empty page", cfg: scalar.Config{Docs: []byte(spec)}},
+		{name: "relative page", cfg: scalar.Config{Path: "docs", Docs: []byte(spec)}},
+		{name: "page query", cfg: scalar.Config{Path: "/docs?x=1", Docs: []byte(spec)}},
+		{name: "page pattern", cfg: scalar.Config{Path: "/docs/{name}", Docs: []byte(spec)}},
+		{name: "empty docs", cfg: scalar.Config{Path: "/docs", SpecPath: "/openapi.json"}},
+		{name: "missing spec source", cfg: scalar.Config{Path: "/docs", Docs: []byte(spec)}},
+		{name: "blank docs", cfg: scalar.Config{Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(" \n\t")}},
+		{name: "invalid URL", cfg: scalar.Config{Path: "/docs", SpecURL: "%"}},
+		{name: "unsafe scheme", cfg: scalar.Config{Path: "/docs", SpecURL: "javascript:alert(1)"}},
+		{name: "missing host", cfg: scalar.Config{Path: "/docs", SpecURL: "https:/openapi.json"}},
+		{name: "credentials in URL", cfg: scalar.Config{Path: "/docs", SpecURL: "https://user:pass@example.com/openapi.json"}},
+		{name: "scheme relative", cfg: scalar.Config{Path: "/docs", SpecURL: "//example.com/openapi.json"}},
+		{name: "render failure", cfg: scalar.Config{Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts: []scalargo.Option{scalargo.WithCDN("javascript:alert(1)")}},
+		{name: "relative spec path", cfg: scalar.Config{Path: "/docs", SpecPath: "openapi.json", Docs: []byte(spec)}},
+		{name: "spec path query", cfg: scalar.Config{Path: "/docs", SpecPath: "/openapi.json?x=1", Docs: []byte(spec)}},
+		{name: "conflicting paths", cfg: scalar.Config{Path: "/docs", SpecPath: "/docs", Docs: []byte(spec)}},
+		{name: "spec route needs docs", cfg: scalar.Config{Path: "/docs", SpecPath: "/openapi.json", SpecURL: "https://example.com/openapi.json"}},
+		{name: "spec route render failure", cfg: scalar.Config{Path: "/docs", SpecPath: "/openapi.json", Docs: []byte(spec)}, opts: []scalargo.Option{scalargo.WithCDN("javascript:alert(1)")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mux := newServer()
@@ -227,7 +280,7 @@ func TestInvalidConfigDoesNotRegisterRoutes(t *testing.T) {
 			}
 		})
 	}
-	if err := scalar.RegisterScalarDocHTTPServer(nil, scalar.Config{Port: "8000"}); err == nil {
+	if err := scalar.RegisterScalarDocHTTPServer(nil, scalar.Config{}); err == nil {
 		t.Fatal("expected nil server error")
 	}
 }
@@ -236,7 +289,7 @@ func TestCachedPageAndImmutableDocs(t *testing.T) {
 	mux := newServer()
 	docs := []byte(spec)
 	calls := 0
-	register(t, mux, scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.json", Docs: docs}, func(o *scalargo.Options) { calls++ })
+	register(t, mux, scalar.Config{Path: "/docs", SpecPath: "/openapi.json", Docs: docs}, func(*scalargo.Options) { calls++ })
 	want := get(mux, "/docs").Body.String()
 	clear(docs)
 	var wg sync.WaitGroup
@@ -256,15 +309,15 @@ func TestCachedPageAndImmutableDocs(t *testing.T) {
 	}
 }
 
-func TestYAMLUsesScalarGoRenderer(t *testing.T) {
+func TestYAMLUsesScalarRenderer(t *testing.T) {
 	const docs = "openapi: 3.0.3\ninfo:\n  title: Test\n  version: '1'\npaths: {}\n"
-	want, err := scalargo.NewV2(scalargo.WithSpecURL("http://localhost:8000/openapi.yaml"))
+	want, err := scalargo.Render(scalargo.WithSpecURL("/openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := newServer()
-	register(t, mux, scalar.Config{Port: "8000", Path: "/docs", SpecPath: "/openapi.yaml", Docs: []byte(docs)})
+	register(t, mux, scalar.Config{Path: "/docs", SpecPath: "/openapi.yaml", Docs: []byte(docs)})
 	if w := get(mux, "/docs"); w.Code != http.StatusOK || w.Body.String() != want {
-		t.Fatalf("YAML rendering differs from scalar-go: %d %s", w.Code, w.Body.String())
+		t.Fatalf("YAML rendering differs from scalar.Render: %d %s", w.Code, w.Body.String())
 	}
 }
