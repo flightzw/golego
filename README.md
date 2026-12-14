@@ -10,11 +10,12 @@ Go 版本要求：1.26.11 或更高版本，与 `go.mod` 保持一致。
 go get github.com/flightzw/golego
 ```
 
-AIP 查询分别提供两个独立模块，按需安装；各模块包含自己的 GORM 适配器：
+AIP 查询和 Scalar 渲染分别提供独立模块，按需安装：
 
 ```bash
 go get github.com/flightzw/golego/aip/lite
 go get github.com/flightzw/golego/aip/standard
+go get github.com/flightzw/golego/scalar
 ```
 
 ## 组件
@@ -23,6 +24,7 @@ go get github.com/flightzw/golego/aip/standard
 | --- | --- |
 | [`aip/lite`](aip/lite/README.md) | 独立模块：AND 过滤、字段类型校验、in/between、分页与 GORM 适配 |
 | [`aip/standard`](aip/standard/README.md) | 独立模块：上游 AIP 过滤与排序解析、分页与 GORM 适配 |
+| [`scalar`](docs/scalar/design.md) | 独立模块：零依赖的 Scalar API Reference HTML 渲染与 Universal Configuration 配置库 |
 | `component/gorm/types` | 扩展 GORM 软删除，支持写入 `deleted_id` |
 | `component/kratos/middleware/validate` | 使用 Protovalidate 校验 Protobuf 请求 |
 | `component/kratos/handler/scalar` | 注册 Scalar API 文档页面和 OpenAPI 规范路由 |
@@ -96,19 +98,18 @@ type User struct {
 
 `scalar.Config.Docs` 提供 JSON 或 YAML 格式的 OpenAPI 文档，`Path` 指定文档页面路径。`SpecURL` 的行为如下：
 
-- 未设置：必须提供 `SpecPath` 和非空的 `Docs`；页面通过 `http://localhost:<Port><SpecPath>` 加载原始规范。
-- 绝对 HTTP(S) URL：页面通过该地址加载规范；未设置 `SpecPath` 时不要求提供 `Docs`。
-- 本地路径或相对 URL（如 `/openapi.json`）：当前依赖不支持，注册时返回错误。
+- 未设置：必须提供 `SpecPath` 和非空的 `Docs`；页面默认通过同源相对路径 `SpecPath`（如 `/openapi.json`）加载原始规范，可直接适配本机、远程访问、HTTPS 与反向代理场景。
+- 绝对 HTTP(S) URL 或相对路径：页面通过该地址加载规范；未设置 `SpecPath` 时不要求提供 `Docs`。
+- 非法路径（协议相对 URL `//...`、包含凭证、控制字符或危险协议的 URL）：注册时返回错误。
 
 `SpecPath` 控制规范接口：设置为 `/openapi.json` 时，在该路径返回 `Docs` 的原始内容，并根据内容设置 JSON 或 YAML 的响应类型。设置后必须提供非空的 `Docs`；规范接口不解析或校验文档格式。`SpecURL` 非空时优先使用该地址，不影响 `SpecPath` 的注册。
 
-页面路径和规范接口路径必须是无查询参数、片段或路由占位符的绝对路径，且不能相同。调用方需确保它们不与服务器已有路由冲突。`Port` 必填，范围为 1–65535，用于 localhost 规范地址和访问日志，不配置服务监听；应与 HTTP 服务监听端口一致。默认地址中的 localhost 指浏览器所在机器，从其他机器、HTTPS 或反向代理访问时，应通过 `SpecURL` 指定浏览器可访问的规范地址。
+页面路径和规范接口路径必须是无查询参数、片段或路由占位符的绝对路径，且不能相同。调用方需确保它们不与服务器已有路由冲突。`Port` 为可选字段（填写时范围需为 1–65535），仅用于在启动日志中格式化 `http://localhost:<Port>` 地址，不配置服务监听。
 
-可通过 `scalar.UseDefaultScalarOptions(title)` 使用默认主题、页面标题和简体中文配置。
+可通过 `scalar.UseDefaultScalarOptions(title)` 使用默认开发者工具展示策略、Schema 属性保序、页面标题和简体中文配置。
 
 ```go
 if err := scalar.RegisterScalarDocHTTPServer(server, scalar.Config{
-    Port:     "8000",
     Path:     "/docs",
     SpecPath: "/openapi.json",
     Docs:     openAPIDocs,
@@ -117,7 +118,7 @@ if err := scalar.RegisterScalarDocHTTPServer(server, scalar.Config{
 }
 ```
 
-页面直接使用 `scalargo.NewV2` 在注册时生成一次，保留依赖的渲染模式和自定义脚本。所有规范均由浏览器通过 URL 加载，不再使用可能丢失顶层 `security`、`x-*` 等字段的内嵌转换。URL 模式下依赖不会执行 `WithSpecModifier`；需要修改规范时，应在注册前修改 `Docs` 或 URL 对应的文档。规范接口保存 `Docs` 的副本，后续修改原始 `Docs` 或 options 不会更新页面或规范接口。
+页面使用独立子模块 `github.com/flightzw/golego/scalar` 的 `Handler`（内部基于 `Render` 官方 JavaScript API 模式）在注册时生成一次。所有规范均由浏览器通过 URL 加载，避免内嵌转换丢失顶层 `security`、`x-*` 等字段；若传入的 `opts` 中包含其他文档源选项，`Config` 决定的 `SpecURL` 会覆盖前者。规范接口保存 `Docs` 的副本，后续修改原始 `Docs` 或 options 不会更新页面或规范接口。
 
 ## 开发检查
 
@@ -125,7 +126,8 @@ if err := scalar.RegisterScalarDocHTTPServer(server, scalar.Config{
 GOWORK=off go test ./...
 GOWORK=off go -C aip/lite test ./...
 GOWORK=off go -C aip/standard test ./...
+GOWORK=off go -C scalar test ./...
 golangci-lint run
 ```
 
-仓库提供 `.golangci.yaml`，需使用支持 v2 配置的 golangci-lint。根模块的 `go test ./...` 不会遍历嵌套模块，应分别运行上述三个测试命令。
+仓库提供 `.golangci.yaml`，需使用支持 v2 配置的 golangci-lint。根模块的 `go test ./...` 不会遍历嵌套模块，应分别运行上述四个测试命令。
