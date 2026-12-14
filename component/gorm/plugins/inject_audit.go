@@ -108,7 +108,7 @@ func (p auditPlugin) auditValues(db *gorm.DB) (clause.Set, bool) {
 	}
 	actor := p.loadActor(db.Statement.Context)
 	if actor == nil {
-		db.AddError(errors.New("audit: missing actor in context"))
+		_ = db.AddError(errors.New("audit: missing actor in context"))
 		return nil, false
 	}
 	return clause.Set{
@@ -180,7 +180,7 @@ func (p auditPlugin) injectUpdateAudit(db *gorm.DB) {
 	if existing, ok := db.Statement.Clauses["SET"]; ok {
 		set, ok := existing.Expression.(clause.Set)
 		if !ok {
-			db.AddError(errors.New("audit: unsupported SET expression"))
+			_ = db.AddError(errors.New("audit: unsupported SET expression"))
 			return
 		}
 		assignments = set
@@ -252,7 +252,7 @@ func setCreateAuditField(db *gorm.DB, field *schema.Field, value any) {
 func setAuditModelField(db *gorm.DB, field *schema.Field, value any) {
 	set := func(v reflect.Value) {
 		if v.CanAddr() {
-			db.AddError(field.Set(db.Statement.Context, v, value))
+			_ = db.AddError(field.Set(db.Statement.Context, v, value))
 		}
 	}
 	// ReflectValue belongs to Model on updates; Dest may be a partial struct

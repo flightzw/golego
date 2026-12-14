@@ -49,7 +49,7 @@ func openDB(t *testing.T, opts ...plugins.AuditOption) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sqlDB.Close() })
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err = db.Use(plugins.NewAuditPlugin(func(context.Context) plugins.Actor { return actor{} }, opts...)); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestMissingActorStopsWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	sqlDB, _ := db.DB()
-	t.Cleanup(func() { sqlDB.Close() })
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err = db.AutoMigrate(&record{}); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestTimestampBehaviorMatchesGORM(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { sqlDB.Close() })
+				t.Cleanup(func() { _ = sqlDB.Close() })
 				if i == 1 {
 					if err := db.Use(plugins.NewAuditPlugin(func(context.Context) plugins.Actor { return actor{} })); err != nil {
 						t.Fatal(err)
@@ -425,7 +425,7 @@ func TestTimestampOnlyModelDoesNotRequireActor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sqlDB.Close() })
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.Use(plugins.NewAuditPlugin(func(context.Context) plugins.Actor {
 		t.Error("actor loader called for a model without actor fields")
 		return nil
@@ -581,7 +581,7 @@ func TestSkipHooksBypassesAudit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { sqlDB.Close() })
+			t.Cleanup(func() { _ = sqlDB.Close() })
 			if err := db.AutoMigrate(&record{}); err != nil {
 				t.Fatal(err)
 			}
