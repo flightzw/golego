@@ -4,11 +4,14 @@ import (
 	"context"
 
 	"gorm.io/gorm"
-
-	"github.com/flightzw/golego/dbm"
 )
 
-var _ dbm.TxRunner = (*Runner)(nil)
+// TxRunner executes fn inside a database transaction bound to ctx.
+type TxRunner interface {
+	InTx(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+var _ TxRunner = (*Runner)(nil)
 
 type transactionKey struct{}
 
