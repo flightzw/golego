@@ -44,8 +44,11 @@ scalar/
 ├── option_metadata.go        # MetaData（Title、Description、OG 等）与 Favicon
 ├── option_localization.go    # Localization（Locale、Direction、Translations）
 ├── option_extensions.go      # Agent、MCP、PluginURLs、Telemetry 等扩展配置
-├── sanitize.go               # URL 安全校验（含 Server URL 变量模板校验）与 OverrideCSS 防护清洗
-└── scalar_test.go            # 单元测试（渲染输出、JSON 契约、多文档源、安全防护、错误处理、并发安全）
+├── sanitize.go               # URL 安全校验与 OverrideCSS 防护清洗
+├── scalar_test.go            # 单元测试（渲染输出、JSON 契约、多文档源、安全防护、错误处理、并发安全）
+└── handler/                  # 零依赖 net/http 路由注册子包（兼容 Kratos / http.ServeMux）
+    ├── handler.go            # Config、UseDefaultScalarOptions、RegisterScalarDocHTTPServer
+    └── handler_test.go       # 路由注册、相对路径与不可变性测试
 ```
 
 ---

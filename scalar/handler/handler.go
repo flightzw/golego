@@ -1,4 +1,4 @@
-package scalar
+package handler
 
 import (
 	"bytes"
@@ -13,12 +13,15 @@ import (
 	scalargo "github.com/flightzw/golego/scalar"
 )
 
+// ThemeHalloween selects Scalar's Halloween theme preset.
 const ThemeHalloween = scalargo.Theme("halloween")
 
+// Server registers HTTP handlers by route path (compatible with *http.ServeMux and Kratos HTTP servers).
 type Server interface {
 	HandleFunc(path string, h http.HandlerFunc)
 }
 
+// Config configures Scalar API Reference page and OpenAPI specification routing.
 type Config struct {
 	Port     string // 可选的 HTTP 端口（1-65535），仅用于在启动日志中格式化 localhost 地址；不会配置服务监听
 	Docs     []byte // OpenAPI 规范内容
@@ -27,6 +30,7 @@ type Config struct {
 	SpecURL  string // 规范 URL（绝对 HTTP(S) 地址或相对路径）；默认值为 SpecPath
 }
 
+// UseDefaultScalarOptions returns recommended default Scalar options with the given page title.
 func UseDefaultScalarOptions(title string) []scalargo.Option {
 	return []scalargo.Option{
 		scalargo.WithShowDeveloperTools(scalargo.DeveloperToolsLocalhost),
