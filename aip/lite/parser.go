@@ -272,6 +272,12 @@ func (s *parseState) value(field string, rule fieldRule) any {
 		s.fail(KindType, t.pos, field, message)
 		return nil
 	}
+	if len(rule.allowedValues) > 0 {
+		if _, ok := rule.allowedValues[value]; !ok {
+			s.fail(KindValue, t.pos, field, "value is not allowed")
+			return nil
+		}
+	}
 	s.next()
 	return value
 }

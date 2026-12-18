@@ -106,6 +106,22 @@ lite.DeclareStringIdent("hidden", lite.WithOperators()),
 
 同一字段最多选择一种 has 操作。`*` 始终是普通字符，`%`、`_`、`!` 自动转义；不支持客户端 `:prefix`、`:suffix` 语法。
 
+### 枚举值白名单
+
+可通过 `WithValues` 及泛型辅助选项 `WithStringValues`、`WithIntValues`、`WithUintValues` 为 `TypeString`、`TypeInt64`、`TypeUint64` 字段配置离散枚举白名单（底层 `int32` 等 proto 枚举可直接传入 `WithIntValues`）：
+
+```go
+lite.DeclareIdent("status", lite.TypeInt64,
+    lite.WithOperators(lite.OpEqual, lite.OpNotEqual),
+    lite.WithIntValues(StatusPending, StatusActive, StatusDisabled),
+)
+lite.DeclareStringIdent("method",
+    lite.WithStringValues("GET", "POST"),
+)
+```
+
+配置枚举白名单时，同一字段仅允许配置一次且集合不能为空；值类型与字段声明类型不匹配或用于其他类型字段时在 `NewDeclarations` 阶段报错。默认允许操作收敛为 `OpEqual`、`OpNotEqual`、`OpIn`，显式配置范围、`between` 或 `:` 等非离散操作也会在初始化时报错；查询传入不在白名单中的值返回 `KindValue` 错误。
+
 规则限制：
 
 - 只允许显式大写 AND；函数名 in、between 小写。不支持 OR、NOT、分组、字段间比较或 NULL。

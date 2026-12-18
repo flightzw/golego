@@ -8,7 +8,7 @@ import (
 // ErrInvalidFilter identifies parsing and validation failures.
 var ErrInvalidFilter = errors.New("lite: invalid filter")
 
-// ErrorKind distinguishes syntax, type, field, operation, interval and resource errors.
+// ErrorKind distinguishes syntax, type, field, operation, value, interval and resource errors.
 type ErrorKind string
 
 const (
@@ -16,6 +16,7 @@ const (
 	KindField    ErrorKind = "field"
 	KindType     ErrorKind = "type"
 	KindOperator ErrorKind = "operator"
+	KindValue    ErrorKind = "value"
 	KindConflict ErrorKind = "conflict"
 	KindRange    ErrorKind = "range"
 	KindLimit    ErrorKind = "limit"

@@ -21,9 +21,10 @@ type timeRule struct {
 }
 
 type fieldRule struct {
-	typ         Type
-	hasOperator Operator
-	operators   map[Operator]bool
+	typ           Type
+	hasOperator   Operator
+	operators     map[Operator]bool
+	allowedValues map[any]struct{}
 }
 
 type declarationConfig struct {
@@ -40,8 +41,10 @@ type DeclarationOption func(*declarationConfig) error
 type IdentOption func(*identConfig) error
 
 type identConfig struct {
-	operators    []Operator
-	operatorsSet bool
+	operators     []Operator
+	operatorsSet  bool
+	allowedValues []any
+	valuesSet     bool
 }
 
 // WithOperators explicitly replaces a field's default allowed operations.
@@ -57,6 +60,59 @@ func WithOperators(operators ...Operator) IdentOption {
 		c.operators, c.operatorsSet = operators, true
 		return nil
 	}
+}
+
+// WithValues restricts a field to a non-empty allowlist of discrete values.
+// Only TypeString, TypeInt64 and TypeUint64 fields are supported, and every
+// value must match the declared field type (string, int64 or uint64).
+// Duplicate values are deduplicated; configuring allowed values more than once
+// or passing an empty set is rejected.
+//
+// When allowed values are configured, the field's default allowed operations
+// narrow to OpEqual, OpNotEqual and OpIn, and non-discrete operations (range,
+// between and ':') are rejected.
+func WithValues(values ...any) IdentOption {
+	values = slices.Clone(values)
+	return func(c *identConfig) error {
+		if c.valuesSet {
+			return fmt.Errorf("allowed values may only be configured once")
+		}
+		if len(values) == 0 {
+			return fmt.Errorf("allowed values must not be empty")
+		}
+		c.allowedValues, c.valuesSet = values, true
+		return nil
+	}
+}
+
+// WithStringValues restricts a TypeString field to a non-empty allowlist of
+// string or string-based enum values.
+func WithStringValues[T ~string](values ...T) IdentOption {
+	raw := make([]any, len(values))
+	for i, value := range values {
+		raw[i] = string(value)
+	}
+	return WithValues(raw...)
+}
+
+// WithIntValues restricts a TypeInt64 field to a non-empty allowlist of signed
+// integer or integer-based enum values (such as protobuf int32 enums).
+func WithIntValues[T ~int | ~int8 | ~int16 | ~int32 | ~int64](values ...T) IdentOption {
+	raw := make([]any, len(values))
+	for i, value := range values {
+		raw[i] = int64(value)
+	}
+	return WithValues(raw...)
+}
+
+// WithUintValues restricts a TypeUint64 field to a non-empty allowlist of
+// unsigned integer or unsigned-integer-based enum values.
+func WithUintValues[T ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](values ...T) IdentOption {
+	raw := make([]any, len(values))
+	for i, value := range values {
+		raw[i] = uint64(value)
+	}
+	return WithValues(raw...)
 }
 
 // DeclareIdent registers a public query field and its type. Each field may be
@@ -82,7 +138,21 @@ func DeclareIdent(field string, typ Type, options ...IdentOption) DeclarationOpt
 				return fmt.Errorf("lite: field %q: %w", field, err)
 			}
 		}
+		var allowedValues map[any]struct{}
 		operators := defaultOperators(typ)
+		if config.valuesSet {
+			if !enumType(typ) {
+				return fmt.Errorf("lite: field %q does not support allowed values", field)
+			}
+			allowedValues = make(map[any]struct{}, len(config.allowedValues))
+			for _, value := range config.allowedValues {
+				if !valueMatchesType(typ, value) {
+					return fmt.Errorf("lite: allowed value %T does not match declared type for field %q", value, field)
+				}
+				allowedValues[value] = struct{}{}
+			}
+			operators = map[Operator]bool{OpEqual: true, OpNotEqual: true, OpIn: true}
+		}
 		hasOperator := OpHas
 		if config.operatorsSet {
 			allowed := make(map[Operator]bool, len(config.operators))
@@ -105,7 +175,12 @@ func DeclareIdent(field string, typ Type, options ...IdentOption) DeclarationOpt
 			}
 			operators = allowed
 		}
-		c.fields[field] = fieldRule{typ: typ, hasOperator: hasOperator, operators: operators}
+		c.fields[field] = fieldRule{
+			typ:           typ,
+			hasOperator:   hasOperator,
+			operators:     operators,
+			allowedValues: allowedValues,
+		}
 		return nil
 	}
 }
@@ -156,6 +231,26 @@ func defaultOperators(typ Type) map[Operator]bool {
 		}
 	}
 	return operators
+}
+
+func enumType(typ Type) bool {
+	return typ == TypeString || typ == TypeInt64 || typ == TypeUint64
+}
+
+func valueMatchesType(typ Type, value any) bool {
+	switch typ {
+	case TypeString:
+		_, ok := value.(string)
+		return ok
+	case TypeInt64:
+		_, ok := value.(int64)
+		return ok
+	case TypeUint64:
+		_, ok := value.(uint64)
+		return ok
+	default:
+		return false
+	}
 }
 
 // WithLimits replaces all defaults. Every limit must be positive.
