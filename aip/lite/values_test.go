@@ -8,26 +8,22 @@ import (
 	"github.com/flightzw/golego/aip/lite"
 )
 
-type accountStatus int32
-
 const (
 	accountStatusWaitActivation accountStatus = 0
 	accountStatusNormal         accountStatus = 1
 	accountStatusDisabled       accountStatus = 2
-)
 
-type httpMethod string
-
-const (
 	httpMethodGet  httpMethod = "GET"
 	httpMethodPost httpMethod = "POST"
-)
 
-type roleLevel uint32
-
-const (
 	roleLevelGuest roleLevel = 1
 	roleLevelAdmin roleLevel = 10
+)
+
+type (
+	accountStatus int32
+	httpMethod    string
+	roleLevel     uint32
 )
 
 func TestFieldAllowedValues(t *testing.T) {
@@ -70,7 +66,7 @@ func TestFieldAllowedValues(t *testing.T) {
 		`scope = ""`,
 		`big = 18446744073709551615`,
 	} {
-		if _, err := lite.ParseFilterString(input, declarations); err != nil {
+		if _, err := declarations.Parse(input); err != nil {
 			t.Fatalf("allowed value %s rejected: %v", input, err)
 		}
 	}
@@ -99,7 +95,7 @@ func TestFieldAllowedValues(t *testing.T) {
 		{`method : "G"`, lite.KindOperator, "method", 7},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			filter, err := lite.ParseFilterString(tc.input, declarations)
+			filter, err := declarations.Parse(tc.input)
 			var detail *lite.Error
 			if !errors.Is(err, lite.ErrInvalidFilter) || !errors.As(err, &detail) || detail.Kind != tc.kind {
 				t.Fatalf("error = %v, want kind %s", err, tc.kind)
@@ -117,16 +113,12 @@ func TestFieldAllowedValues(t *testing.T) {
 func TestAllowedValuesWithOperatorOverrides(t *testing.T) {
 	declarations, err := lite.NewDeclarations(
 		lite.DeclareIdent("status", lite.TypeInt64,
-			lite.WithOperators(lite.OpEqual, lite.OpNotEqual),
+			lite.WithOperators(lite.OpEqual|lite.OpNotEqual),
 			lite.WithIntValues(accountStatusWaitActivation, accountStatusNormal),
 		),
 		lite.DeclareStringIdent("method",
 			lite.WithStringValues(httpMethodGet, httpMethodPost),
 			lite.WithOperators(lite.OpIn),
-		),
-		lite.DeclareInt64Ident("closed",
-			lite.WithValues(int64(1)),
-			lite.WithOperators(),
 		),
 	)
 	if err != nil {
@@ -138,7 +130,7 @@ func TestAllowedValuesWithOperatorOverrides(t *testing.T) {
 		`status != 1`,
 		`in(method, "GET", "POST")`,
 	} {
-		if _, err := lite.ParseFilterString(input, declarations); err != nil {
+		if _, err := declarations.Parse(input); err != nil {
 			t.Fatalf("allowed query %s rejected: %v", input, err)
 		}
 	}
@@ -151,9 +143,8 @@ func TestAllowedValuesWithOperatorOverrides(t *testing.T) {
 		{`status = 2`, lite.KindValue},
 		{`method = "GET"`, lite.KindOperator},
 		{`in(method, "DELETE")`, lite.KindValue},
-		{`closed = 1`, lite.KindOperator},
 	} {
-		_, err := lite.ParseFilterString(tc.input, declarations)
+		_, err := declarations.Parse(tc.input)
 		var detail *lite.Error
 		if !errors.As(err, &detail) || detail.Kind != tc.kind {
 			t.Fatalf("%s: error = %v, want kind %s", tc.input, err, tc.kind)
@@ -219,10 +210,10 @@ func TestAllowedValuesOptionCopyAndReuse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := lite.ParseFilterString(`status = 1`, declarations); err != nil {
+			if _, err := declarations.Parse(`status = 1`); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := lite.ParseFilterString(`status = 2`, declarations); err == nil {
+			if _, err := declarations.Parse(`status = 2`); err == nil {
 				t.Fatal("caller mutation changed allowed values")
 			}
 		})

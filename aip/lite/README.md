@@ -42,15 +42,16 @@ func ListUsers(db *gorm.DB, filterText string) ([]User, int64, error) {
         lite.DeclareStringIdent("status"),
         lite.DeclareBoolIdent("active"),
         lite.DeclareDateTimeIdent("created_at"),
+        lite.WithSortableFields("id", "created_at"),
     )
     if err != nil {
         return nil, 0, err
     }
-    filter, err := lite.ParseFilterString(filterText, declarations)
+    filter, err := declarations.Parse(filterText)
     if err != nil {
         return nil, 0, err
     }
-    order, err := lite.ParseOrderBy("created_at desc")
+    order, err := declarations.ParseOrderBy("created_at desc")
     if err != nil {
         return nil, 0, err
     }
@@ -86,17 +87,18 @@ name : "ali" AND between(age, 18, 60) AND in(status, "active", "pending")
 | `TypeInt64`、`TypeUint64`、`TypeFloat64` | `=`、`!=`、范围、in、between |
 | `TypeDate`、`TypeDateTime` | `=`、`!=`、范围、in、between |
 
-省略 WithOperators 时开放该类型全部基本操作；显式配置替换默认集合，空参数表示禁用全部操作：
+省略 `WithOperators` 时开放该类型全部基本操作；显式配置通过非零位掩码替换默认集合：
 
 ```go
 lite.DeclareStringIdent("name",
-    lite.WithOperators(lite.OpEqual, lite.OpHasPrefix)),
+    lite.WithOperators(lite.OpEqual|lite.OpHasPrefix)),
 lite.DeclareInt64Ident("age",
-    lite.WithOperators(lite.OpGreaterEqual, lite.OpLess)),
-lite.DeclareStringIdent("hidden", lite.WithOperators()),
+    lite.WithOperators(lite.OpGreaterEqual|lite.OpLess)),
+lite.DeclareInt64Ident("score",
+    lite.WithOperators(lite.OpRange)),
 ```
 
-操作常量为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpIn`、`OpBetween`，以及以下字符串操作：
+操作位码常量为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpIn`、`OpBetween`，内置组合掩码 `OpDiscrete`（`OpEqual|OpNotEqual|OpIn`）、`OpCompare`（`<`、`<=`、`>`、`>=`）、`OpRange`（`OpCompare|OpBetween`），以及以下字符串操作：
 
 | 配置 | 查询输入 | LIKE 参数 |
 | --- | --- | --- |
@@ -112,7 +114,7 @@ lite.DeclareStringIdent("hidden", lite.WithOperators()),
 
 ```go
 lite.DeclareIdent("status", lite.TypeInt64,
-    lite.WithOperators(lite.OpEqual, lite.OpNotEqual),
+    lite.WithOperators(lite.OpEqual|lite.OpNotEqual),
     lite.WithIntValues(StatusPending, StatusActive, StatusDisabled),
 )
 lite.DeclareStringIdent("method",
@@ -152,22 +154,36 @@ TypeDate 不受此配置影响，以 `YYYY-MM-DD` 绑定 SQL；可通过 `lite.P
 
 ## 分页、排序与字段映射
 
-实现 `GetPage() int32`、`GetPageSize() int32`、`GetSort() string`、`GetOrder() string` 的请求，可直接生成分页选项：
+实现 `GetPage() int32`、`GetPageSize() int32`、`GetSort() string`、`GetOrder() string` 的请求，可直接通过 `declarations.ParsePaginationOptions(req)` 生成分页与排序选项；若请求同时实现 `GetFilter() string`（`lite.ListRequest`），可直接用 `declarations.ParseListOptions(req)` 一次解析过滤、分页与排序：
 
 ```go
-opts, err := lite.ParsePaginationOptions(req)
+declarations, err := lite.NewDeclarations(
+    lite.DeclareStringIdent("name"),
+    lite.WithSortableFields("id", "created_at"),
+)
+opts, err := declarations.ParseListOptions(req)
 if err != nil {
     return err
 }
-opts = append(opts, lite.ListFilter(filter))
 total, err := litegorm.FindByPage(db.Model(&User{}), &users, opts...)
 ```
 
-请求分页默认第 1 页、每页 20 条、上限 1000 条、id desc。直接使用 ListLimit 不应用请求层上限；FindByPage 会补充缺少的 id asc 排序。模块默认变量可在启动时配置。
+排序字段白名单独立于过滤字段，同一声明集仅允许配置一次 `WithSortableFields` 且列表不能为空；未配置时，`declarations.ParseOrderBy` / `declarations.ParsePaginationOptions` / `declarations.ParseListOptions` 默认拒绝所有非空排序。
 
-过滤请求可用 `lite.ParseFilter(req, declarations)`，要求 `GetFilter() string`。排序也可使用 `lite.ParseOrderBy("created_at desc, id asc")`；排序白名单由调用方校验。
+请求分页默认第 1 页、每页 20 条、上限 1000 条、id desc。直接使用 `ListLimit` 不应用请求层上限；`FindByPage` 会补充缺少的 `id asc` 排序。模块默认变量可在启动时配置。
 
-公开字段与列名不同时使用 scope：
+仅解析过滤请求可用 `declarations.ParseFilter(req)`（要求 `GetFilter() string`），解析原始字符串用 `declarations.Parse(filterText)`。
+
+公开字段与数据库列名不同时，可在字段声明中直接通过 `WithColumn` 指定目标列（支持 `title` 或 `users.title`），过滤、排序与 `FindByPage` 均自动生效；解析报错仍返回公开字段名，不泄露底层列名：
+
+```go
+declarations, err := lite.NewDeclarations(
+    lite.DeclareStringIdent("question", lite.WithColumn("title")),
+    lite.WithSortableFields("id", "question"),
+)
+```
+
+也可在 GORM 适配层通过 `FieldMap` 按查询临时覆盖映射（优先级高于 `WithColumn`）：
 
 ```go
 fields := litegorm.FieldMap{"display_name": "users.name"}
@@ -183,8 +199,9 @@ err := db.Model(&User{}).Scopes(
 
 默认限制：输入 8 KiB、32 个条件、单个 in 100 个值、总计 1000 个值。`WithLimits` 可整体替换，所有限制必须为正数；between 按两个条件、两个值计数。
 
-- `errors.Is(err, lite.ErrInvalidFilter)`：解析或校验失败；`errors.As` 可读取 `*lite.Error` 的 Kind、Field 和字节 Offset。
-- `errors.Is(err, litegorm.ErrInvalidQuery)`：SQL 转换失败；数据库执行错误按 GORM 原样返回。
+- `errors.Is(err, lite.ErrInvalidFilter)`：过滤解析或校验失败；`errors.As` 可读取 `*lite.Error` 的 Kind、Field 和字节 Offset。
+- `errors.Is(err, lite.ErrInvalidOrderBy)` / `errors.Is(err, lite.ErrInvalidPagination)`：排序或分页解析与白名单校验失败。
+- `errors.Is(err, litegorm.ErrInvalidQuery)`：SQL 转换或分页选项失败；数据库执行错误按 GORM 原样返回。
 - SQLite LIKE 在 NUL 处截断，当前需由应用拒绝 has 输入中的 NUL；大小写行为取决于数据库。
 
 ## 检查

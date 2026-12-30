@@ -17,10 +17,17 @@ type FieldMap map[string]string
 
 func copyFields(fields FieldMap) FieldMap { return maps.Clone(fields) }
 
-func column(path string, fields FieldMap) (clause.Column, error) {
-	if mapped, ok := fields[path]; ok {
-		path = mapped
+func resolveColumn(publicPath, declaredColumn string, fields FieldMap) (clause.Column, error) {
+	if mapped, ok := fields[publicPath]; ok {
+		return parseColumn(mapped)
 	}
+	if declaredColumn != "" {
+		return parseColumn(declaredColumn)
+	}
+	return parseColumn(publicPath)
+}
+
+func parseColumn(path string) (clause.Column, error) {
 	parts := strings.Split(path, ".")
 	for _, part := range parts {
 		if part == "" {

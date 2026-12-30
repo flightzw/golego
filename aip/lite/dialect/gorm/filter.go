@@ -21,24 +21,19 @@ func WithFilterFieldMap(fields FieldMap) FilterOption {
 // reported through DB.Error before query execution; an empty filter is a no-op.
 func ApplyFilter(filter lite.Filter, options ...FilterOption) func(*gorm.DB) *gorm.DB {
 	var config filterOptions
-	var err error
 	for _, option := range options {
-		if option == nil {
-			err = fmt.Errorf("nil filter option")
-			break
-		}
 		option(&config)
 	}
-	var predicates []clause.Expression
-	if err == nil {
-		for _, condition := range filter.Conditions() {
-			var predicate clause.Expression
-			predicate, err = translate(condition, config.fields)
-			if err != nil {
-				break
-			}
-			predicates = append(predicates, predicate)
+	conditions := filter.Conditions()
+	var err error
+	predicates := make([]clause.Expression, 0, len(conditions))
+	for _, condition := range conditions {
+		var predicate clause.Expression
+		predicate, err = translate(condition, config.fields)
+		if err != nil {
+			break
 		}
+		predicates = append(predicates, predicate)
 	}
 	return func(db *gorm.DB) *gorm.DB {
 		if err != nil {
@@ -53,7 +48,7 @@ func ApplyFilter(filter lite.Filter, options ...FilterOption) func(*gorm.DB) *go
 }
 
 func translate(condition lite.Condition, fields FieldMap) (clause.Expression, error) {
-	c, err := column(condition.Field, fields)
+	c, err := resolveColumn(condition.Field, condition.Column, fields)
 	if err != nil {
 		return nil, err
 	}

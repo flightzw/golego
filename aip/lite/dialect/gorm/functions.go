@@ -9,8 +9,8 @@ import (
 )
 
 // FindByPage executes a paginated query and returns the total number of records
-// matching the filter. Like standard, it runs Find before clearing pagination
-// for Count, allowing GORM to infer the model from dest.
+// matching the filter. Ordering is applied only to the Find query, while Count
+// runs with the filter and inferred model without ORDER BY.
 func FindByPage(db *gorm.DB, dest any, opts ...lite.ListOption) (total int64, err error) {
 	options := lite.ListOptions{}
 	for _, opt := range opts {
@@ -27,11 +27,19 @@ func FindByPage(db *gorm.DB, dest any, opts ...lite.ListOption) (total int64, er
 	}) {
 		options.OrderBy.Fields = append(options.OrderBy.Fields, lite.OrderField{Path: lite.DefaultSortField})
 	}
-	db = db.Scopes(ApplyFilter(options.Filter), ApplyOrderBy(options.OrderBy))
-	if err := db.Offset(options.Offset).Limit(options.Limit).Find(dest).Error; err != nil {
+	filtered := db.Scopes(ApplyFilter(options.Filter))
+	if err := filtered.Session(&gorm.Session{}).
+		Scopes(ApplyOrderBy(options.OrderBy)).
+		Offset(options.Offset).
+		Limit(options.Limit).
+		Find(dest).Error; err != nil {
 		return 0, fmt.Errorf("db.Find: %w", err)
 	}
-	if err := db.Offset(-1).Limit(-1).Count(&total).Error; err != nil {
+	countDB := filtered.Session(&gorm.Session{})
+	if countDB.Statement.Model == nil && countDB.Statement.Table == "" {
+		countDB = countDB.Model(dest)
+	}
+	if err := countDB.Count(&total).Error; err != nil {
 		return 0, fmt.Errorf("db.Count: %w", err)
 	}
 	return total, nil

@@ -71,7 +71,7 @@ func TestDateAndDateTimeCompatibility(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			filter, err := lite.ParseFilterString(`birthday = "2026-12-08" AND created = "2026-12-08" AND text = "2026-12-08"`, declarations)
+			filter, err := declarations.Parse(`birthday = "2026-12-08" AND created = "2026-12-08" AND text = "2026-12-08"`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +91,7 @@ func TestDateAndDateTimeCompatibility(t *testing.T) {
 				`in(created, "2026-12-08", "2026-12-09")`,
 				`between(created, "2026-12-08", "2026-12-09")`,
 			} {
-				if _, err := lite.ParseFilterString(input, declarations); err != nil {
+				if _, err := declarations.Parse(input); err != nil {
 					t.Fatalf("timestamp field rejected date literal: %s: %v", input, err)
 				}
 			}
@@ -101,7 +101,7 @@ func TestDateAndDateTimeCompatibility(t *testing.T) {
 				`in(birthday, "2026-12-08", "2026-12-09T00:00:00Z")`,
 				`between(birthday, "2026-12-08", "2026-12-09 00:00:00")`,
 			} {
-				filter, err := lite.ParseFilterString(input, declarations)
+				filter, err := declarations.Parse(input)
 				if err != nil {
 					t.Fatalf("date field rejected datetime coercion: %s: %v", input, err)
 				}
@@ -119,7 +119,7 @@ func TestDateAndDateTimeCompatibility(t *testing.T) {
 				`in(birthday, "2026-12-08", "2026-02-30 12:00:00")`,
 				`between(birthday, "2026-12-08", "invalid")`,
 			} {
-				filter, err := lite.ParseFilterString(input, declarations)
+				filter, err := declarations.Parse(input)
 				var detail *lite.Error
 				if !errors.As(err, &detail) || detail.Kind != lite.KindType || len(filter.Conditions()) != 0 {
 					t.Fatalf("invalid datetime coercion: input=%s filter=%v error=%v", input, filter, err)
@@ -141,7 +141,7 @@ func TestCalendarDateIntervals(t *testing.T) {
 		`between(date, "2024-02-29", "2024-02-29")`,
 		`between(date, "2024-03-01T23:59:59Z", "2024-03-01T00:00:00Z")`,
 	} {
-		if _, err := lite.ParseFilterString(input, declarations); err != nil {
+		if _, err := declarations.Parse(input); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,7 +151,7 @@ func TestCalendarDateIntervals(t *testing.T) {
 		`date >= "2024-01-01" AND date < "2023-12-31"`,
 		`date > "2024-02-29 01:00:00" AND date <= "2024-02-29 23:00:00"`,
 	} {
-		_, err := lite.ParseFilterString(input, declarations)
+		_, err := declarations.Parse(input)
 		var detail *lite.Error
 		if !errors.As(err, &detail) || detail.Kind != lite.KindRange {
 			t.Fatalf("invalid date interval accepted: %s: %v", input, err)
@@ -165,7 +165,7 @@ func TestCalendarDateIntervals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		filter, err := lite.ParseFilterString(`date = "2024-02-29T00:30:00+14:00"`, configured)
+		filter, err := configured.Parse(`date = "2024-02-29T00:30:00+14:00"`)
 		if err != nil || filter.Conditions()[0].Values[0].(lite.Date).String() != "2024-02-29" {
 			t.Fatalf("global date/time layout affected TypeDate conversion: %v", err)
 		}

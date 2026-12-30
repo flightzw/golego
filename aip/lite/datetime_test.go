@@ -27,11 +27,11 @@ func TestGlobalDateTimeLayout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		filter, err := lite.ParseFilterString(
-			`start >= "2026-12-08 12:30:00" AND end < "2026-12-09" AND `+
-				`in(selected, "2026-12-08 08:00:00", "2026-12-08") AND `+
-				`between(window, "2026-12-08", "2026-12-08 12:30:00") AND `+
-				`birthday = "2026-12-08T00:30:00+14:00" AND text = "2026-12-08 12:30:00"`, declarations)
+		filter, err := declarations.Parse(
+			`start >= "2026-12-08 12:30:00" AND end < "2026-12-09" AND ` +
+				`in(selected, "2026-12-08 08:00:00", "2026-12-08") AND ` +
+				`between(window, "2026-12-08", "2026-12-08 12:30:00") AND ` +
+				`birthday = "2026-12-08T00:30:00+14:00" AND text = "2026-12-08 12:30:00"`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,10 +54,10 @@ func TestGlobalDateTimeLayout(t *testing.T) {
 		if conditions[5].Values[0].(lite.Date).String() != "2026-12-08" || conditions[6].Values[0] != "2026-12-08 12:30:00" {
 			t.Fatal("global configuration changed Date or String conversion")
 		}
-		if _, err := lite.ParseFilterString(`end = "2026-12-08T12:30:00Z"`, declarations); err == nil {
+		if _, err := declarations.Parse(`end = "2026-12-08T12:30:00Z"`); err == nil {
 			t.Fatal("custom global layout fell back to RFC3339")
 		}
-		if _, err := lite.ParseFilterString(`end = 1700000000`, declarations); err == nil {
+		if _, err := declarations.Parse(`end = 1700000000`); err == nil {
 			t.Fatal("DateTime accepted a numeric Unix timestamp")
 		}
 	}
@@ -66,10 +66,10 @@ func TestGlobalDateTimeLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lite.ParseFilterString(`end = "2026-12-08T12:30:00Z"`, defaults); err != nil {
+	if _, err := defaults.Parse(`end = "2026-12-08T12:30:00Z"`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lite.ParseFilterString(`end = "2026-12-08 12:30:00"`, defaults); err == nil {
+	if _, err := defaults.Parse(`end = "2026-12-08 12:30:00"`); err == nil {
 		t.Fatal("global configuration leaked between declaration sets")
 	}
 }
@@ -84,7 +84,7 @@ func TestGlobalDateTimeConfigurationReuse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			filter, err := lite.ParseFilterString(`created = "2026-12-08 12:30:00"`, declarations)
+			filter, err := declarations.Parse(`created = "2026-12-08 12:30:00"`)
 			if err != nil || filter.Conditions()[0].Values[0] != time.Date(2026, 12, 8, 12, 30, 0, 0, time.UTC) {
 				t.Fatalf("reused global configuration: %v", err)
 			}

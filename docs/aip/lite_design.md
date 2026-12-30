@@ -286,25 +286,29 @@ created_at >= "2026-12-08 00:00:00" AND created_at < "2026-12-09 00:00:00"
 
 首版不支持 NULL 字面量或 NULL 查询操作符。数据库列如果为 NULL，按 SQL 比较语义处理；例如 `status != "deleted"` 不会匹配 NULL。
 
-### 5.1 字段操作类型注册
+### 5.1 字段操作类型、枚举白名单与列别名注册
 
 ```go
 declarations, err := lite.NewDeclarations(
     lite.DeclareIdent("name", lite.TypeString,
-        lite.WithOperators(lite.OpEqual, lite.OpHasPrefix)),
+        lite.WithOperators(lite.OpEqual|lite.OpHasPrefix)),
     lite.DeclareIdent("age", lite.TypeInt64,
-        lite.WithOperators(lite.OpGreaterEqual, lite.OpLessEqual)),
+        lite.WithOperators(lite.OpGreaterEqual|lite.OpLessEqual)),
     lite.DeclareIdent("created_at", lite.TypeDateTime,
         lite.WithOperators(lite.OpBetween)),
+    lite.DeclareIdent("status", lite.TypeInt64,
+        lite.WithOperators(lite.OpEqual|lite.OpNotEqual),
+        lite.WithIntValues(StatusPending, StatusActive, StatusDisabled)),
+    lite.DeclareStringIdent("question", lite.WithColumn("title")),
 )
 ```
 
-- `WithOperators(operators ...Operator) IdentOption` 明确替换该字段的默认操作集合，不与默认集合合并。
-- 可注册的操作为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpHas`、`OpHasPrefix`、`OpHasSuffix`、`OpIn`、`OpBetween`，仍受上表字段类型约束。
-- 省略该选项开放类型支持的全部操作；显式 `WithOperators()` 开放零个操作，字段仍已注册，所有针对该字段的查询返回操作权限错误。
-- 同一个列表中的重复操作去重；一个字段指定多个 WithOperators、未知操作或类型不支持的操作，在构造时返回错误，不采用后项覆盖前项的规则。
-- IdentOption 使用函数选项，不再接受独立 MatchMode。字段选项拒绝 nil；非字符串字段不能注册任意一种 has 操作；多种 has 操作混用也在构造时拒绝。
-- 字段选项和操作参数切片在声明时复制；每次构造 Declarations 创建独立的操作表和 `:` 操作选择，确保选项复用及并发解析不共享可变权限状态。
+- `WithOperators(operators Operator) IdentOption` 以非零 `uint16` 位掩码显式替换该字段的默认操作集合，不与默认集合合并。
+- 可注册的操作位码为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpHas`、`OpHasPrefix`、`OpHasSuffix`、`OpIn`、`OpBetween`，并提供组合预设 `OpDiscrete`（`OpEqual|OpNotEqual|OpIn`）、`OpCompare`（`<`、`<=`、`>`、`>=`）、`OpRange`（`OpCompare|OpBetween`），仍受上表字段类型约束。
+- 省略该选项开放类型支持的全部操作；传入 `0`、未知位、重复配置 `WithOperators` 或类型不支持的操作，均在 `NewDeclarations` 构造时 fail-fast 报错。
+- 非字符串字段不能注册任意一种 has 操作；多种 has 操作按位组合时在构造时拒绝。
+- `WithValues(values ...any)` 及泛型辅助选项 `WithStringValues`、`WithIntValues`、`WithUintValues` 为 `TypeString`、`TypeInt64`、`TypeUint64` 字段配置非空离散枚举白名单：单次配置、去重、值类型必须匹配声明类型；启用后默认允许操作收敛为 `OpDiscrete`，显式配置范围、`between` 或 `:` 在构造时报错；查询传入白名单外的值返回 `KindValue`。
+- `WithColumn(column string)` 为声明字段配置底层存储列路径（如 `"title"` 或 `"users.title"`），单次配置并在构造时校验路径合法性。解析报错（`*lite.Error.Field`）始终报告公开字段名，不泄露底层列名；解析产出的 `Condition.Column` 与匹配的 `OrderField.Column` 自动携带映射列路径供方言层使用。
 - 白名单控制查询操作及 `:` 的固定匹配方式，不改变字段冲突、区间校验、类型转换或复杂度限制。未允许的合法操作返回 `KindOperator`，含字段名和原始操作的字节位置，不返回部分 Filter。
 - 比较操作在识别操作符后、读取值前检查白名单；函数在识别调用名称和字段后、读取候选值或端点前检查。函数错误位置指向源函数名，比较错误位置指向源比较符。
 - between 以 `OpBetween` 检查权限后再展开，不使用展开后的 `>=`、`<=` 权限代替函数权限。因此可以只开放 between 而禁止原始上下界，反之亦然，防止语法简写绕过后端限制。
@@ -350,7 +354,7 @@ if err != nil {
     return err
 }
 
-filter, err := lite.ParseFilterString(`created_at >= "2026-12-08 12:30:00"`, declarations)
+filter, err := declarations.Parse(`created_at >= "2026-12-08 12:30:00"`)
 ```
 
 上述输入表示上海时区的 `2026-12-08 12:30:00`，对应 UTC 时间 `2026-12-08T04:30:00Z`。查询端不需要额外传递格式或时区。
@@ -380,17 +384,17 @@ declarations, err := lite.NewDeclarations(
     lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHasPrefix)),
     lite.DeclareIdent("email", lite.TypeString, lite.WithOperators(lite.OpHasSuffix)),
     lite.DeclareIdent("age", lite.TypeInt64),
-    lite.DeclareIdent("status", lite.TypeString),
+    lite.DeclareIdent("status", lite.TypeString, lite.WithStringValues("active", "pending")),
     lite.DeclareIdent("enabled", lite.TypeBool),
     lite.DeclareIdent("created_at", lite.TypeDateTime),
+    lite.WithSortableFields("id", "created_at"),
 )
 if err != nil {
     return err
 }
 
-filter, err := lite.ParseFilterString(
+filter, err := declarations.Parse(
     `name : "ali" AND age >= 18 AND in(status, "active", "pending")`,
-    declarations,
 )
 if err != nil {
     return err
@@ -401,13 +405,16 @@ db.Scopes(litegorm.ApplyFilter(filter)).Find(&users)
 
 接口约定：
 
-- `NewDeclarations(options ...DeclarationOption) (*Declarations, error)`：创建独立字段表，执行字段注册及其他配置，校验字段匹配模式、时间解析规则及限制配置。
-- `DeclareIdent(field string, typ Type, options ...IdentOption) DeclarationOption`：声明允许查询的字段及类型；通过 WithOperators 指定操作集合及 has 匹配行为，拒绝非法和重复声明。
-- `WithOperators(operators ...Operator) IdentOption`：显式覆盖字段默认操作集合；无参时禁止全部操作。
-- `ParseFilterString(input string, declarations *Declarations) (Filter, error)`：与上游 filtering 的字符串入口保持相同调用风格。
-- `ParseFilter(req FilterRequest, declarations *Declarations) (Filter, error)`：与 standard 的请求入口保持相同调用风格。
+- `NewDeclarations(options ...DeclarationOption) (*Declarations, error)`：创建独立声明集，执行字段注册及全局配置（限制、时间布局、排序白名单），构造期完成全部校验。
+- `DeclareIdent(field string, typ Type, options ...IdentOption) DeclarationOption`（及 `Declare<Type>Ident` 快捷函数）：声明允许查询的字段及类型，支持 `WithOperators`、`WithValues` / `With*Values`、`WithColumn`。
 - `WithTimeLayout(layout string, location *time.Location) DeclarationOption`：统一配置声明集合中所有 TypeDateTime 字段的解析布局和时区。
-- `(*Declarations).Parse(input string) (Filter, error)`：完成词法分析、语法分析、类型校验、字段条件冲突检查和区间端点校验。
+- `WithSortableFields(fields ...string) DeclarationOption`：配置全局排序字段白名单（独立于过滤字段，非空且单次配置，自动去重）。
+- 所有查询解析入口统一收口为 `*Declarations` 方法：
+  - `(*Declarations).Parse(input string) (Filter, error)`：解析原始过滤串。
+  - `(*Declarations).ParseFilter(req FilterRequest) (Filter, error)`：解析含 `GetFilter() string` 的请求。
+  - `(*Declarations).ParseOrderBy(input string) (OrderBy, error)`：按排序白名单解析排序字符串。
+  - `(*Declarations).ParsePaginationOptions(req Request) ([]ListOption, error)`：解析分页及白名单排序选项。
+  - `(*Declarations).ParseListOptions(req ListRequest) ([]ListOption, error)`：一次解析过滤、分页及白名单排序选项。
 - Declarations 构造后配置不变，支持并发解析。
 - Filter 内部保存不可变条件；零值表示空过滤条件。
 - 任意条件非法时，返回零值 Filter 和错误，不返回可执行的部分结果；调用方必须处理错误。
@@ -498,18 +505,16 @@ aip/lite/
 
 ### 8.1 列表选项、分页与排序
 
-参照 `standard` 提供 `ListOptions`、`ListOption`、`ListFilter`、`ListOrderBy`、`ListOffset`、`ListLimit` 和 `ParsePaginationOptions`，其中 Filter 和 OrderBy 使用 lite 自身类型，不依赖上游 filtering 或 ordering 包。
+参照 `standard` 提供 `ListOptions`、`ListOption`、`ListFilter`、`ListOrderBy`、`ListOffset`、`ListLimit`，其中 Filter 和 OrderBy 使用 lite 自身类型，不依赖上游 filtering 或 ordering 包。
 
-- `ParseFilter(req FilterRequest, declarations *Declarations)` 提供面向含 `GetFilter()` 请求的解析入口。
-- `Request` 与 standard 的分页请求接口一致，包含 `GetPage()`、`GetPageSize()`、`GetSort()`、`GetOrder()`。
-- `ParsePaginationOptions` 使用 lite 自身的默认页大小、最大页大小、默认排序字段和方向；非正页码按第一页处理，非正页大小使用默认值，偏移检查 int 溢出。默认配置从原共享 core 移入 lite，standard 维护自身配置，互不影响。
-- `ParseOrderBy` 和 `OrderBy.UnmarshalString` 支持逗号分隔的字段及可选小写 `asc`、`desc`；省略方向时升序。拒绝非法字段路径、重复排序字段和其他方向。
-- 排序字段与过滤字段注册独立；需要排序字段白名单时，由后端在传入适配器前校验。
-- GORM 提供 `ApplyOrderBy`、`WithOrderByFieldMap` 和 `FindByPage`；默认追加 `lite.DefaultSortField` 的升序排序作为分页稳定顺序，已有该字段时不重复追加。
-- `FindByPage` 与 standard 使用相同流程：附加 scope 后先执行分页 Find，再清除 Offset 和 Limit 执行 Count。Model 由 GORM 在 Find 时从 dest 推断，也可由调用方显式指定；不额外设置 Model 或创建隔离 Session。调用方每次建立新的查询链，或自行使用 Session 隔离需要复用的条件。
+- `Request` 与 standard 的分页请求接口一致，包含 `GetPage()`、`GetPageSize()`、`GetSort()`、`GetOrder()`；`ListRequest` 组合 `Request` 与 `FilterRequest`。
+- `(*Declarations).ParseOrderBy` 支持逗号分隔的字段及可选小写 `asc`、`desc`（省略方向时升序），拒绝非法字段路径、重复排序字段、非法方向及不在 `WithSortableFields` 白名单中的字段，并自动填充已声明字段的 `Column` 映射；未配置 `WithSortableFields` 时仅接受空排序。错误包装 `ErrInvalidOrderBy`。
+- `(*Declarations).ParsePaginationOptions` 使用 lite 自身的默认页大小、最大页大小、默认排序字段和方向；非正页码按第一页处理，非正页大小使用默认值，偏移检查 int 溢出，并对最终排序字段执行白名单校验。分页错误包装 `ErrInvalidPagination`。
+- `(*Declarations).ParseListOptions` 一次完成过滤、分页与排序解析。
+- GORM 提供 `ApplyOrderBy`、`WithOrderByFieldMap` 和 `FindByPage`；列解析优先级为 `FieldMap[publicField]` > `Column` > `publicField`。`FindByPage` 默认追加 `lite.DefaultSortField` 升序作为稳定排序（已有该字段时不重复追加），`ORDER BY` 仅应用于 `Find`，`Count` 在过滤后的独立会话上执行且不携带 `ORDER BY`。
 
 ```go
-order, err := lite.ParseOrderBy("created_at desc")
+order, err := declarations.ParseOrderBy("created_at desc")
 if err != nil {
     return err
 }
@@ -543,7 +548,9 @@ total, err := litegorm.FindByPage(db.Model(&User{}), &users,
 - 类型不匹配或值越界。
 - 操作符不适用于字段类型。
 - 字段不允许该操作（KindOperator），与类型不支持该操作的错误区分。
+- 字段值不在枚举白名单中（KindValue）。
 - 输入或数量超限。
+- 过滤解析错误包装 `ErrInvalidFilter`；排序与分页解析错误分别包装 `ErrInvalidOrderBy` 和 `ErrInvalidPagination`。
 
 错误不暴露为 HTTP 或 gRPC 状态，协议错误映射由调用方处理。
 

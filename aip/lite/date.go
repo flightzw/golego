@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+var _ driver.Valuer = Date{}
+
 // Date is an immutable calendar date without time of day or timezone.
 // Construct it with ParseDate. Its zero value is not a valid SQL parameter.
 // GORM can bind it through driver.Valuer; it is not a database scan destination.
@@ -27,17 +29,6 @@ func ParseDate(value string) (Date, error) {
 		}
 	}
 	return Date{}, fmt.Errorf("lite: expected YYYY-MM-DD, RFC3339 or DateTime with a year in 0001..9999")
-}
-
-func parseDateLayout(value, layout string) (Date, error) {
-	parsed, err := time.Parse(layout, value)
-	if err != nil {
-		return Date{}, err
-	}
-	if parsed.Year() < 1 || parsed.Year() > 9999 {
-		return Date{}, fmt.Errorf("lite: date year must be between 0001 and 9999")
-	}
-	return Date{year: parsed.Year(), month: parsed.Month(), day: parsed.Day()}, nil
 }
 
 // String returns YYYY-MM-DD, or an empty string for the zero value.
@@ -68,6 +59,17 @@ func (d Date) compare(other Date) int {
 		return order
 	}
 	return cmp.Compare(d.day, other.day)
+}
+
+func parseDateLayout(value, layout string) (Date, error) {
+	parsed, err := time.Parse(layout, value)
+	if err != nil {
+		return Date{}, err
+	}
+	if parsed.Year() < 1 || parsed.Year() > 9999 {
+		return Date{}, fmt.Errorf("lite: date year must be between 0001 and 9999")
+	}
+	return Date{year: parsed.Year(), month: parsed.Month(), day: parsed.Day()}, nil
 }
 
 func parseDateTime(value string, rule timeRule) (time.Time, error) {

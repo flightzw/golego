@@ -10,26 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-type bound struct {
-	op    Operator
-	value any
-}
-
-type fieldState struct {
-	exclusive bool
-	lower     *bound
-	upper     *bound
-}
-
-type parseState struct {
-	parser     *Declarations
-	lexer      lexer
-	current    token
-	err        error
-	conditions []Condition
-	fields     map[string]fieldState
-	values     int
-}
+// FilterRequest is implemented by requests containing a filter string.
+type FilterRequest interface{ GetFilter() string }
 
 // Parse validates the complete input and returns immutable AND conditions.
 // Any error returns a zero Filter; callers must handle errors before querying.
@@ -64,21 +46,34 @@ func (p *Declarations) Parse(input string) (Filter, error) {
 	return Filter{conditions: s.conditions}, nil
 }
 
-// FilterRequest is implemented by requests containing a filter string.
-type FilterRequest interface{ GetFilter() string }
-
-// ParseFilter parses a request against field declarations, like standard.ParseFilter.
-func ParseFilter(req FilterRequest, declarations *Declarations) (Filter, error) {
+// ParseFilter parses a request's filter string against the field declarations.
+// Any error returns a zero Filter; callers must handle errors before querying.
+func (p *Declarations) ParseFilter(req FilterRequest) (Filter, error) {
 	if req == nil {
 		return Filter{}, filterError(KindSyntax, 0, "", "nil filter request")
 	}
-	return ParseFilterString(req.GetFilter(), declarations)
+	return p.Parse(req.GetFilter())
 }
 
-// ParseFilterString parses a string against field declarations. The declarations
-// must be constructed with NewDeclarations. Any error returns a zero Filter.
-func ParseFilterString(input string, declarations *Declarations) (Filter, error) {
-	return declarations.Parse(input)
+type bound struct {
+	op    Operator
+	value any
+}
+
+type fieldState struct {
+	exclusive bool
+	lower     *bound
+	upper     *bound
+}
+
+type parseState struct {
+	parser     *Declarations
+	lexer      lexer
+	current    token
+	err        error
+	conditions []Condition
+	fields     map[string]fieldState
+	values     int
 }
 
 func (s *parseState) next() {
@@ -125,28 +120,30 @@ func (s *parseState) condition() {
 	if s.err != nil {
 		return
 	}
-	op := Operator(s.current.kind)
+	op, ok := tokenOperator(s.current.kind)
+	if !ok {
+		s.fail(KindSyntax, s.current.pos, field.text, "expected comparison operator")
+		return
+	}
 	switch op {
 	case OpEqual, OpNotEqual:
 	case OpHas:
 		if rule.typ != TypeString {
 			s.fail(KindType, s.current.pos, field.text, "':' requires a string field")
+			return
 		}
+		op = rule.hasOperator
 	case OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
 		if !rangeType(rule.typ) {
 			s.fail(KindType, s.current.pos, field.text, "range comparisons require a number, date or date/time")
+			return
 		}
-	default:
-		s.fail(KindSyntax, s.current.pos, field.text, "expected comparison operator")
-	}
-	if op == OpHas {
-		op = rule.hasOperator
 	}
 	s.checkOperator(field, rule, op, s.current.pos)
 	s.next()
 	value := s.value(field.text, rule)
 	if s.err == nil {
-		s.add(field, []Condition{{Field: field.text, Type: rule.typ, Operator: op,
+		s.add(field, []Condition{{Field: field.text, Column: rule.column, Type: rule.typ, Operator: op,
 			Values: []any{value}}}, false, field.pos)
 	}
 }
@@ -164,7 +161,11 @@ func (s *parseState) function() {
 		s.fail(KindType, field.pos, field.text, "between requires a number, date or date/time")
 		return
 	}
-	s.checkOperator(field, rule, Operator(name), callPos)
+	op := OpIn
+	if name == "between" {
+		op = OpBetween
+	}
+	s.checkOperator(field, rule, op, callPos)
 	if s.err != nil {
 		return
 	}
@@ -204,18 +205,18 @@ func (s *parseState) function() {
 		return
 	}
 	if name == "in" {
-		s.add(field, []Condition{{Field: field.text, Type: rule.typ, Operator: OpIn, Values: values}}, false, field.pos)
+		s.add(field, []Condition{{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpIn, Values: values}}, false, field.pos)
 		return
 	}
 	s.add(field, []Condition{
-		{Field: field.text, Type: rule.typ, Operator: OpGreaterEqual, Values: values[:1]},
-		{Field: field.text, Type: rule.typ, Operator: OpLessEqual, Values: values[1:]},
+		{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpGreaterEqual, Values: values[:1]},
+		{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpLessEqual, Values: values[1:]},
 	}, true, upperPos)
 }
 
 func (s *parseState) checkOperator(field token, rule fieldRule, operator Operator, pos int) {
-	if !rule.operators[operator] {
-		s.fail(KindOperator, pos, field.text, "operator "+strconv.Quote(string(operator))+" is not allowed")
+	if rule.operators&operator == 0 {
+		s.fail(KindOperator, pos, field.text, "operator "+strconv.Quote(operator.String())+" is not allowed")
 	}
 }
 
@@ -314,8 +315,8 @@ func (s *parseState) add(field token, conditions []Condition, between bool, rang
 		}
 	}
 	if state.lower != nil && state.upper != nil {
-		order := compareValues(state.lower.value, state.upper.value)
-		if order > 0 || order == 0 && (state.lower.op != OpGreaterEqual || state.upper.op != OpLessEqual) {
+		order, ok := compareValues(state.lower.value, state.upper.value)
+		if !ok || order > 0 || order == 0 && (state.lower.op != OpGreaterEqual || state.upper.op != OpLessEqual) {
 			s.fail(KindRange, rangePos, field.text, "invalid interval endpoints")
 			return
 		}
@@ -329,23 +330,49 @@ func (s *parseState) add(field token, conditions []Condition, between bool, rang
 	s.conditions = append(s.conditions, conditions...)
 }
 
+func tokenOperator(kind string) (Operator, bool) {
+	switch kind {
+	case "=":
+		return OpEqual, true
+	case "!=":
+		return OpNotEqual, true
+	case "<":
+		return OpLess, true
+	case "<=":
+		return OpLessEqual, true
+	case ">":
+		return OpGreater, true
+	case ">=":
+		return OpGreaterEqual, true
+	case ":":
+		return OpHas, true
+	default:
+		return 0, false
+	}
+}
+
 func rangeType(typ Type) bool {
 	return typ == TypeInt64 || typ == TypeUint64 || typ == TypeFloat64 || typ == TypeDateTime || typ == TypeDate
 }
 
-func compareValues(left, right any) int {
+func compareValues(left, right any) (int, bool) {
 	switch value := left.(type) {
 	case int64:
-		return cmp.Compare(value, right.(int64))
+		r, ok := right.(int64)
+		return cmp.Compare(value, r), ok
 	case uint64:
-		return cmp.Compare(value, right.(uint64))
+		r, ok := right.(uint64)
+		return cmp.Compare(value, r), ok
 	case float64:
-		return cmp.Compare(value, right.(float64))
+		r, ok := right.(float64)
+		return cmp.Compare(value, r), ok
 	case time.Time:
-		return value.Compare(right.(time.Time))
+		r, ok := right.(time.Time)
+		return value.Compare(r), ok
 	case Date:
-		return value.compare(right.(Date))
+		r, ok := right.(Date)
+		return value.compare(r), ok
 	default:
-		panic("lite: internal interval type invariant violated")
+		return 0, false
 	}
 }

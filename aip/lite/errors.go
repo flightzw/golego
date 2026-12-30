@@ -5,12 +5,6 @@ import (
 	"fmt"
 )
 
-// ErrInvalidFilter identifies parsing and validation failures.
-var ErrInvalidFilter = errors.New("lite: invalid filter")
-
-// ErrorKind distinguishes syntax, type, field, operation, value, interval and resource errors.
-type ErrorKind string
-
 const (
 	KindSyntax   ErrorKind = "syntax"
 	KindField    ErrorKind = "field"
@@ -21,6 +15,18 @@ const (
 	KindRange    ErrorKind = "range"
 	KindLimit    ErrorKind = "limit"
 )
+
+// Sentinel errors identify parsing and validation failures by category.
+var (
+	ErrInvalidFilter     = errors.New("lite: invalid filter")
+	ErrInvalidOrderBy    = errors.New("lite: invalid order by")
+	ErrInvalidPagination = errors.New("lite: invalid pagination")
+)
+
+var _ error = (*Error)(nil)
+
+// ErrorKind distinguishes syntax, type, field, operation, value, interval and resource errors.
+type ErrorKind string
 
 // Error reports a zero-based byte offset in the original filter.
 type Error struct {

@@ -20,59 +20,6 @@ type user struct {
 	Created time.Time
 }
 
-func openDB(t *testing.T) *gorm.DB {
-	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&user{}); err != nil {
-		t.Fatal(err)
-	}
-	rows := []user{
-		{ID: 1, Name: "alice", Age: 18, Active: true, Created: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)},
-		{ID: 2, Name: "malice", Age: 30, Active: false, Created: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
-		{ID: 3, Name: "al%_!ice", Age: 60, Active: true, Created: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)},
-		{ID: 4, Name: "xal%_!ice", Age: 17, Active: true},
-		{ID: 5, Name: "ali*", Age: 40, Active: false},
-	}
-	if err := db.Create(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
-func newParser(t *testing.T, options ...lite.DeclarationOption) *lite.Declarations {
-	t.Helper()
-	p, err := lite.NewDeclarations(append([]lite.DeclarationOption{
-		lite.DeclareIdent("id", lite.TypeInt64), lite.DeclareIdent("name", lite.TypeString),
-		lite.DeclareIdent("prefix", lite.TypeString,
-			lite.WithOperators(lite.OpEqual, lite.OpNotEqual, lite.OpIn, lite.OpHasPrefix)),
-		lite.DeclareIdent("suffix", lite.TypeString,
-			lite.WithOperators(lite.OpEqual, lite.OpNotEqual, lite.OpIn, lite.OpHasSuffix)),
-		lite.DeclareIdent("age", lite.TypeInt64), lite.DeclareIdent("active", lite.TypeBool),
-		lite.DeclareIdent("created", lite.TypeDateTime),
-	}, options...)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func parse(t *testing.T, p *lite.Declarations, input string) lite.Filter {
-	t.Helper()
-	filter, err := p.Parse(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filter
-}
-
 func TestFilterQueryResults(t *testing.T) {
 	db := openDB(t)
 	p := newParser(t)
@@ -179,8 +126,8 @@ func TestExistingOrConditionsAndMapping(t *testing.T) {
 
 func TestOrderAndPagination(t *testing.T) {
 	db := openDB(t)
-	p := newParser(t)
-	order, err := lite.ParseOrderBy("age desc")
+	p := newParser(t, lite.WithSortableFields("id", "age", "public_age"))
+	order, err := p.ParseOrderBy("age desc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +164,7 @@ func TestOrderAndPagination(t *testing.T) {
 		t.Fatalf("empty page count: %d %v %v", count, empty, err)
 	}
 	var ids []int64
-	publicOrder, err := lite.ParseOrderBy("public_age desc")
+	publicOrder, err := p.ParseOrderBy("public_age desc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,4 +181,100 @@ func TestOrderAndPagination(t *testing.T) {
 	if err := db.Scopes(litegorm.ApplyOrderBy(badOrder)).Find(&users).Error; !errors.Is(err, litegorm.ErrInvalidQuery) {
 		t.Fatalf("invalid order error: %v", err)
 	}
+}
+
+func TestColumnAliasInQueriesAndFindByPage(t *testing.T) {
+	db := openDB(t)
+	declarations, err := lite.NewDeclarations(
+		lite.DeclareStringIdent("question", lite.WithColumn("name")),
+		lite.DeclareInt64Ident("years", lite.WithColumn("users.age")),
+		lite.WithSortableFields("id", "question", "years"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	filter, err := declarations.Parse(`question : "ali" AND years >= 18`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := declarations.ParseOrderBy("years desc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []user
+	total, err := litegorm.FindByPage(db.Model(&user{}), &rows,
+		lite.ListFilter(filter), lite.ListOrderBy(order), lite.ListLimit(10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(rows) != 3 || rows[0].ID != 5 || rows[1].ID != 2 || rows[2].ID != 1 {
+		t.Fatalf("FindByPage with WithColumn: total=%d rows=%v", total, rows)
+	}
+
+	// FieldMap overrides WithColumn when both are present.
+	badOverride := litegorm.WithFilterFieldMap(litegorm.FieldMap{"question": "bad; SQL"})
+	var ignored []user
+	if err := db.Model(&user{}).Scopes(litegorm.ApplyFilter(filter, badOverride)).Find(&ignored).Error; !errors.Is(err, litegorm.ErrInvalidQuery) {
+		t.Fatalf("FieldMap did not override WithColumn: %v", err)
+	}
+
+	// Manually constructed invalid OrderField.Column is still rejected by dialect.
+	badColumnOrder := lite.OrderBy{Fields: []lite.OrderField{{Path: "question", Column: "name; DROP TABLE users"}}}
+	if err := db.Model(&user{}).Scopes(litegorm.ApplyOrderBy(badColumnOrder)).Find(&ignored).Error; !errors.Is(err, litegorm.ErrInvalidQuery) {
+		t.Fatalf("invalid OrderField.Column accepted: %v", err)
+	}
+}
+
+func openDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&user{}); err != nil {
+		t.Fatal(err)
+	}
+	rows := []user{
+		{ID: 1, Name: "alice", Age: 18, Active: true, Created: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)},
+		{ID: 2, Name: "malice", Age: 30, Active: false, Created: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
+		{ID: 3, Name: "al%_!ice", Age: 60, Active: true, Created: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)},
+		{ID: 4, Name: "xal%_!ice", Age: 17, Active: true},
+		{ID: 5, Name: "ali*", Age: 40, Active: false},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func newParser(t *testing.T, options ...lite.DeclarationOption) *lite.Declarations {
+	t.Helper()
+	p, err := lite.NewDeclarations(append([]lite.DeclarationOption{
+		lite.DeclareIdent("id", lite.TypeInt64), lite.DeclareIdent("name", lite.TypeString),
+		lite.DeclareIdent("prefix", lite.TypeString,
+			lite.WithOperators(lite.OpDiscrete|lite.OpHasPrefix)),
+		lite.DeclareIdent("suffix", lite.TypeString,
+			lite.WithOperators(lite.OpDiscrete|lite.OpHasSuffix)),
+		lite.DeclareIdent("age", lite.TypeInt64), lite.DeclareIdent("active", lite.TypeBool),
+		lite.DeclareIdent("created", lite.TypeDateTime),
+	}, options...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func parse(t *testing.T, p *lite.Declarations, input string) lite.Filter {
+	t.Helper()
+	filter, err := p.Parse(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filter
 }

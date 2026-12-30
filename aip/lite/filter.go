@@ -1,10 +1,12 @@
 // Package lite parses an AND-only, typed subset of AIP-style list filters.
 package lite
 
-import "slices"
-
-// Type is the declared storage-independent type of a public field.
-type Type uint8
+import (
+	"fmt"
+	"math/bits"
+	"slices"
+	"strings"
+)
 
 const (
 	TypeString Type = iota + 1
@@ -16,30 +18,83 @@ const (
 	TypeDate     // Calendar date without time of day or timezone.
 )
 
-// Operator identifies a query operation. OpBetween is used for registration;
-// parsed between calls are expanded to OpGreaterEqual and OpLessEqual.
-// OpHasPrefix and OpHasSuffix are backend variants of the ':' syntax, chosen
-// during field registration and preserved in parsed conditions.
-type Operator string
-
 const (
-	OpEqual        Operator = "="
-	OpNotEqual     Operator = "!="
-	OpLess         Operator = "<"
-	OpLessEqual    Operator = "<="
-	OpGreater      Operator = ">"
-	OpGreaterEqual Operator = ">="
-	OpHas          Operator = ":"
-	OpHasPrefix    Operator = ":prefix"
-	OpHasSuffix    Operator = ":suffix"
-	OpIn           Operator = "in"
-	OpBetween      Operator = "between"
+	OpEqual Operator = 1 << iota
+	OpNotEqual
+	OpLess
+	OpLessEqual
+	OpGreater
+	OpGreaterEqual
+	OpHas
+	OpHasPrefix
+	OpHasSuffix
+	OpIn
+	OpBetween
+
+	OpDiscrete = OpEqual | OpNotEqual | OpIn
+	OpCompare  = OpLess | OpLessEqual | OpGreater | OpGreaterEqual
+	OpRange    = OpCompare | OpBetween
+
+	opHasMask = OpHas | OpHasPrefix | OpHasSuffix
+	opAllMask = OpDiscrete | OpRange | opHasMask
 )
 
-// Condition is a snapshot of a parsed condition. Values contain only string,
-// int64, uint64, float64, bool, Date or UTC time.Time, according to Type.
+var _ fmt.Stringer = Operator(0)
+
+var operatorNames = []struct {
+	op   Operator
+	name string
+}{
+	{OpEqual, "="},
+	{OpNotEqual, "!="},
+	{OpLess, "<"},
+	{OpLessEqual, "<="},
+	{OpGreater, ">"},
+	{OpGreaterEqual, ">="},
+	{OpHas, ":"},
+	{OpHasPrefix, ":prefix"},
+	{OpHasSuffix, ":suffix"},
+	{OpIn, "in"},
+	{OpBetween, "between"},
+}
+
+// Type is the declared storage-independent type of a public field.
+type Type uint8
+
+// Operator is a bitmask identifying one or more query operations.
+// Single-bit values are stored in parsed Conditions; bitwise OR combinations
+// and presets (OpDiscrete, OpCompare, OpRange) may be passed to WithOperators.
+//
+// OpBetween is used for registration; parsed between calls are expanded to
+// OpGreaterEqual and OpLessEqual. OpHasPrefix and OpHasSuffix are backend
+// variants of the ':' syntax, chosen during field registration and preserved
+// in parsed conditions.
+type Operator uint16
+
+// String returns the canonical token or pipe-joined names for the operator mask.
+func (o Operator) String() string {
+	if o == 0 {
+		return ""
+	}
+	names := make([]string, 0, bits.OnesCount16(uint16(o)))
+	for _, entry := range operatorNames {
+		if o&entry.op != 0 {
+			names = append(names, entry.name)
+		}
+	}
+	if unknown := o &^ opAllMask; unknown != 0 {
+		names = append(names, fmt.Sprintf("Operator(0x%x)", uint16(unknown)))
+	}
+	return strings.Join(names, "|")
+}
+
+// Condition is a snapshot of a parsed condition. Field holds the declared
+// public name; Column holds the optional mapped storage column path configured
+// via WithColumn (empty when unmapped). Values contain only string, int64,
+// uint64, float64, bool, Date or UTC time.Time, according to Type.
 type Condition struct {
 	Field    string
+	Column   string
 	Type     Type
 	Operator Operator
 	Values   []any

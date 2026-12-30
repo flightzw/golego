@@ -12,25 +12,6 @@ import (
 	"github.com/flightzw/golego/aip/lite"
 )
 
-func fieldOptions() []lite.DeclarationOption {
-	return []lite.DeclarationOption{
-		lite.DeclareIdent("name", lite.TypeString), lite.DeclareIdent("user.name", lite.TypeString),
-		lite.DeclareIdent("email", lite.TypeString), lite.DeclareIdent("age", lite.TypeInt64),
-		lite.DeclareIdent("id", lite.TypeUint64), lite.DeclareIdent("score", lite.TypeFloat64),
-		lite.DeclareIdent("active", lite.TypeBool), lite.DeclareIdent("created", lite.TypeDateTime),
-		lite.DeclareIdent("birthday", lite.TypeDate),
-	}
-}
-
-func parser(t *testing.T, opts ...lite.DeclarationOption) *lite.Declarations {
-	t.Helper()
-	p, err := lite.NewDeclarations(append(fieldOptions(), opts...)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 func TestParseValid(t *testing.T) {
 	p := parser(t)
 	for _, input := range []string{
@@ -265,7 +246,7 @@ func TestLimits(t *testing.T) {
 func TestInvalidConfiguration(t *testing.T) {
 	for _, options := range [][]lite.DeclarationOption{
 		{lite.DeclareIdent("a..b", lite.TypeString)}, {lite.DeclareIdent("AND", lite.TypeString)},
-		{lite.DeclareIdent("", lite.TypeString)}, {lite.DeclareIdent("a", 0)}, {lite.DeclareIdent("a", 99)}, {nil},
+		{lite.DeclareIdent("", lite.TypeString)}, {lite.DeclareIdent("a", 0)}, {lite.DeclareIdent("a", 99)},
 		{lite.DeclareIdent("age", lite.TypeInt64)}, {lite.DeclareIdent("age", lite.TypeString)},
 		{lite.WithLimits(lite.Limits{})},
 		{lite.WithTimeLayout("", time.UTC)},
@@ -362,10 +343,10 @@ func TestIdentHasOperators(t *testing.T) {
 		}
 	}
 	for _, option := range []lite.DeclarationOption{
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.Operator(":unknown"))),
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHasPrefix, lite.OpHasSuffix)),
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHas, lite.OpHasPrefix)),
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHasSuffix, lite.OpHas)),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.Operator(1<<15))),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHasPrefix|lite.OpHasSuffix)),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHas|lite.OpHasPrefix)),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpHasSuffix|lite.OpHas)),
 		lite.DeclareIdent("age", lite.TypeInt64, lite.WithOperators(lite.OpHasPrefix)),
 		lite.DeclareIdent("active", lite.TypeBool, lite.WithOperators(lite.OpHas)),
 		lite.DeclareIdent("created", lite.TypeDateTime, lite.WithOperators(lite.OpHasSuffix)),
@@ -406,4 +387,23 @@ func FuzzParse(f *testing.F) {
 			t.Fatal("nonempty input produced no conditions")
 		}
 	})
+}
+
+func fieldOptions() []lite.DeclarationOption {
+	return []lite.DeclarationOption{
+		lite.DeclareIdent("name", lite.TypeString), lite.DeclareIdent("user.name", lite.TypeString),
+		lite.DeclareIdent("email", lite.TypeString), lite.DeclareIdent("age", lite.TypeInt64),
+		lite.DeclareIdent("id", lite.TypeUint64), lite.DeclareIdent("score", lite.TypeFloat64),
+		lite.DeclareIdent("active", lite.TypeBool), lite.DeclareIdent("created", lite.TypeDateTime),
+		lite.DeclareIdent("birthday", lite.TypeDate),
+	}
+}
+
+func parser(t *testing.T, opts ...lite.DeclarationOption) *lite.Declarations {
+	t.Helper()
+	p, err := lite.NewDeclarations(append(fieldOptions(), opts...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
