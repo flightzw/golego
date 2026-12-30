@@ -101,9 +101,6 @@ func buildOptions(opts ...Option) (*Options, error) {
 		cdn:    DefaultCDN,
 	}
 	for _, opt := range opts {
-		if opt == nil {
-			continue
-		}
 		opt(o)
 		if o.err != nil {
 			return nil, o.err

@@ -26,7 +26,7 @@
 | **配置键名与类型** | `proxy`、`metadata`、`baseServerUrl`、`forceDarkModeState: true`、`pathRouting: "/docs"`、`authentication` 被二次序列化为 JSON 字符串 | 严格对齐官方 schema：`proxyUrl`、`metaData`、`baseServerURL`、`forceDarkModeState: "dark"\|"light"`、`pathRouting: {"basePath": "..."}`、`authentication` 序列化为 JSON 对象、OAuth2 PKCE 使用 `x-usePkce: "SHA-256"` |
 | **已废弃配置** | 仅支持已废弃的 `showToolbar`、`hideDownloadButton` | 提供官方新版 `showDeveloperTools`、`documentDownloadType` |
 | **新增官方能力** | 缺失 `localization`、`hideTestRequestButton`、`hideClientButton`、`hideModelNames`、`expandAll*`、`defaultOpen*`、`orderRequiredPropertiesFirst`、`favicon`、`telemetry`、`agent`、`mcp`、`pluginUrls` | 全面补齐官方配置项，并提供 `WithConfig(key, value)` 兜底扩展未来新增字段 |
-| **错误处理** | `nil` option 会 panic；`WithAuthenticationOpts` 吞掉 marshal 错误；模板错误返回伪造 HTML | 显式校验 `nil` option 与非法参数，统一返回可由 `errors.Is(err, ErrInvalidConfig)` 识别的错误 |
+| **错误处理** | `WithAuthenticationOpts` 吞掉 marshal 错误；模板错误返回伪造 HTML | 显式校验非法配置参数，统一返回可由 `errors.Is(err, ErrInvalidConfig)` 识别的错误 |
 
 ---
 
@@ -119,7 +119,7 @@ func Handler(opts ...Option) (http.Handler, error)
 校验规则：
 - 至少提供一种有效文档源，否则返回 `ErrInvalidConfig`。
 - 重复配置不同文档源时遵循 Go Functional Options 惯例：**后设覆盖前设**，并清理之前的文档源键，确保最终输出仅包含一种来源。
-- `nil` Option 与子选项会被安全忽略，便于调用方组合条件选项。
+- 选项参数由调用方保证非 `nil`，不做额外 `nil` 防护。
 - 枚举型选项保持开放前向兼容，仅校验非空（`!= ""`），不做封闭白名单拦截。
 - `WithSources` 传入列表不能为空；每一项必须提供 `URL` 或 `Content` 之一（互斥，不可同时为空或同时非空）；若提供 `URL` 则执行资产 URL 安全校验。
 

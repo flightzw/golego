@@ -87,7 +87,6 @@ func TestInvalidPortDoesNotRegisterRoutes(t *testing.T) {
 
 func TestPageUsesScalarRenderer(t *testing.T) {
 	opts := append(handler.UseDefaultScalarOptions("Custom title"),
-		nil,
 		scalargo.WithHideModelNames(true),
 		scalargo.WithCustomBodyJS("console.log('custom script')"),
 	)

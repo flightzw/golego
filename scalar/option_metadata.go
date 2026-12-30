@@ -16,9 +16,6 @@ func WithMetaData(opts ...MetaOption) Option {
 		}
 
 		for _, opt := range opts {
-			if opt == nil {
-				continue
-			}
 			opt(md)
 		}
 	}

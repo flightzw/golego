@@ -83,9 +83,6 @@ func WithAuthentication(opts ...AuthOption) Option {
 		}
 
 		for _, opt := range opts {
-			if opt == nil {
-				continue
-			}
 			opt(auth)
 		}
 	}
@@ -171,9 +168,7 @@ func NewOAuth2Flow(authorizationURL, tokenURL string, opts ...OAuth2Option) OAut
 		TokenURL:         tokenURL,
 	}
 	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
+		opt(&cfg)
 	}
 	return cfg
 }

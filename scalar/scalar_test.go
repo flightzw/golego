@@ -641,21 +641,6 @@ func TestSecurity(t *testing.T) {
 }
 
 func TestValidationErrors(t *testing.T) {
-	t.Run("nil options are ignored", func(t *testing.T) {
-		html, err := Render(
-			nil,
-			WithSpecURL("/ok.json"),
-			WithAuthentication(nil, WithPreferredSecurityScheme("bearer")),
-			WithMetaData(nil, WithTitle("Safe Title")),
-		)
-		if err != nil {
-			t.Fatalf("expected nil options to be ignored, got %v", err)
-		}
-		if !strings.Contains(html, "<title>Safe Title</title>") {
-			t.Fatalf("expected Safe Title in HTML")
-		}
-	})
-
 	_, missingFileErr := Render(WithSpecFile(filepath.Join(t.TempDir(), "does-not-exist.yaml")))
 	if missingFileErr == nil {
 		t.Fatalf("expected error for missing spec file")
