@@ -4,7 +4,7 @@ Go 通用组件库，提供 AIP 风格的列表查询、GORM 扩展以及 Kratos
 
 ## 安装
 
-Go 版本要求：1.26.11 或更高版本，与 `go.mod` 保持一致。
+Go 版本要求：1.26.11 或更高版本，与各子模块 `go.mod` 保持一致。
 
 ```bash
 go get github.com/flightzw/golego/aip/lite
@@ -14,7 +14,7 @@ go get github.com/flightzw/golego/component/gorm
 go get github.com/flightzw/golego/component/kratos
 ```
 
-各子模块按功能与外部依赖边界独立维护，根模块本身不引入外部依赖。
+仓库采用多模块结构，根目录不设 `go.mod`，各子模块按功能与外部依赖边界独立维护。
 
 ## 组件
 

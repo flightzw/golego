@@ -1,10 +1,10 @@
 # golego
 
-Multi-module Go library (`aip/lite`, `aip/standard`, `scalar`, `component/gorm`, `component/kratos`) with a zero-dependency root module.
+Multi-module Go library (`aip/lite`, `aip/standard`, `scalar`, `component/gorm`, `component/kratos`) with no root `go.mod`.
 
 ## Module Boundaries & Verification
 
-- Keep each submodule's external dependencies isolated inside its own `go.mod`; root `go.mod` stays dependency-free.
+- Keep each submodule's external dependencies isolated inside its own `go.mod`; do not add a root `go.mod`.
 - Run commands with `GOWORK=off` so `go.work` never masks broken module boundaries.
 - Before finishing any change, format with `gofmt` and pass `make check` (`make test` + `make lint` against `.golangci.yaml` v2). For concurrency or shared-state changes, also pass `make test-race`.
 
