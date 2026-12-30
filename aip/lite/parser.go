@@ -126,14 +126,14 @@ func (s *parseState) condition() {
 		return
 	}
 	switch op {
-	case OpEqual, OpNotEqual:
+	case OpEq, OpNeq:
 	case OpHas:
 		if rule.typ != TypeString {
 			s.fail(KindType, s.current.pos, field.text, "':' requires a string field")
 			return
 		}
 		op = rule.hasOperator
-	case OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
+	case OpLt, OpLte, OpGt, OpGte:
 		if !rangeType(rule.typ) {
 			s.fail(KindType, s.current.pos, field.text, "range comparisons require a number, date or date/time")
 			return
@@ -209,8 +209,8 @@ func (s *parseState) function() {
 		return
 	}
 	s.add(field, []Condition{
-		{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpGreaterEqual, Values: values[:1]},
-		{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpLessEqual, Values: values[1:]},
+		{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpGte, Values: values[:1]},
+		{Field: field.text, Column: rule.column, Type: rule.typ, Operator: OpLte, Values: values[1:]},
 	}, true, upperPos)
 }
 
@@ -294,13 +294,13 @@ func (s *parseState) add(field token, conditions []Condition, between bool, rang
 		count += len(condition.Values)
 		b := &bound{op: condition.Operator, value: condition.Values[0]}
 		switch condition.Operator {
-		case OpGreater, OpGreaterEqual:
+		case OpGt, OpGte:
 			if state.exclusive || state.lower != nil {
 				s.fail(KindConflict, field.pos, field.text, "duplicate lower bound or mixed query modes")
 				return
 			}
 			state.lower = b
-		case OpLess, OpLessEqual:
+		case OpLt, OpLte:
 			if state.exclusive || state.upper != nil {
 				s.fail(KindConflict, field.pos, field.text, "duplicate upper bound or mixed query modes")
 				return
@@ -316,7 +316,7 @@ func (s *parseState) add(field token, conditions []Condition, between bool, rang
 	}
 	if state.lower != nil && state.upper != nil {
 		order, ok := compareValues(state.lower.value, state.upper.value)
-		if !ok || order > 0 || order == 0 && (state.lower.op != OpGreaterEqual || state.upper.op != OpLessEqual) {
+		if !ok || order > 0 || order == 0 && (state.lower.op != OpGte || state.upper.op != OpLte) {
 			s.fail(KindRange, rangePos, field.text, "invalid interval endpoints")
 			return
 		}
@@ -333,17 +333,17 @@ func (s *parseState) add(field token, conditions []Condition, between bool, rang
 func tokenOperator(kind string) (Operator, bool) {
 	switch kind {
 	case "=":
-		return OpEqual, true
+		return OpEq, true
 	case "!=":
-		return OpNotEqual, true
+		return OpNeq, true
 	case "<":
-		return OpLess, true
+		return OpLt, true
 	case "<=":
-		return OpLessEqual, true
+		return OpLte, true
 	case ">":
-		return OpGreater, true
+		return OpGt, true
 	case ">=":
-		return OpGreaterEqual, true
+		return OpGte, true
 	case ":":
 		return OpHas, true
 	default:

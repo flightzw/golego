@@ -46,9 +46,9 @@ func TestDefaultFieldOperators(t *testing.T) {
 func TestFieldOperatorOverrides(t *testing.T) {
 	declarations, err := lite.NewDeclarations(
 		lite.DeclareStringIdent("name",
-			lite.WithOperators(lite.OpEqual|lite.OpHasPrefix)),
+			lite.WithOperators(lite.OpEq|lite.OpHasPrefix)),
 		lite.DeclareInt64Ident("age",
-			lite.WithOperators(lite.OpGreaterEqual|lite.OpLessEqual)),
+			lite.WithOperators(lite.OpGte|lite.OpLte)),
 		lite.DeclareDateTimeIdent("interval", lite.WithOperators(lite.OpBetween)),
 		lite.DeclareIdent("ids", lite.TypeInt64, lite.WithOperators(lite.OpIn)),
 		lite.DeclareIdent("discrete", lite.TypeInt64, lite.WithOperators(lite.OpDiscrete)),
@@ -91,16 +91,16 @@ func TestOperatorConfigurationValidation(t *testing.T) {
 	for _, option := range []lite.DeclarationOption{
 		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(0)),
 		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.Operator(1<<15))),
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpEqual|lite.Operator(1<<15))),
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpGreater)),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpEq|lite.Operator(1<<15))),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpGt)),
 		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpBetween)),
 		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpRange)),
 		lite.DeclareIdent("active", lite.TypeBool, lite.WithOperators(lite.OpHas)),
-		lite.DeclareIdent("active", lite.TypeBool, lite.WithOperators(lite.OpLess)),
+		lite.DeclareIdent("active", lite.TypeBool, lite.WithOperators(lite.OpLt)),
 		lite.DeclareIdent("age", lite.TypeInt64, lite.WithOperators(lite.OpHas)),
 		lite.DeclareIdent("age", lite.TypeInt64, lite.WithOperators(lite.OpHasPrefix)),
 		lite.DeclareIdent("created", lite.TypeDateTime, lite.WithOperators(lite.OpHasSuffix)),
-		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpEqual), lite.WithOperators(lite.OpNotEqual)),
+		lite.DeclareIdent("name", lite.TypeString, lite.WithOperators(lite.OpEq), lite.WithOperators(lite.OpNeq)),
 	} {
 		if _, err := lite.NewDeclarations(option); err == nil {
 			t.Fatal("accepted invalid field operation configuration")
@@ -117,7 +117,7 @@ func TestOperatorConfigurationValidation(t *testing.T) {
 }
 
 func TestOperatorOptionCopyAndReuse(t *testing.T) {
-	operationOption := lite.WithOperators(lite.OpEqual)
+	operationOption := lite.WithOperators(lite.OpEq)
 	options := []lite.IdentOption{operationOption}
 	declaration := lite.DeclareIdent("name", lite.TypeString, options...)
 	options[0] = lite.WithOperators(lite.OpHas)
@@ -149,7 +149,7 @@ func TestBetweenOperatorIsIndependent(t *testing.T) {
 		t.Fatal(err)
 	}
 	conditions := filter.Conditions()
-	if len(conditions) != 2 || conditions[0].Operator != lite.OpGreaterEqual || conditions[1].Operator != lite.OpLessEqual {
+	if len(conditions) != 2 || conditions[0].Operator != lite.OpGte || conditions[1].Operator != lite.OpLte {
 		t.Fatal("between did not expand to boundaries")
 	}
 	_, err = declarations.Parse(`age >= 18 AND age <= 60`)

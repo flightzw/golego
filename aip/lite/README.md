@@ -78,7 +78,7 @@ name : "ali" AND between(age, 18, 60) AND in(status, "active", "pending")
 
 ## 字段与操作
 
-`DeclareIdent` 注册过滤字段白名单；未知字段、非法类型和重复注册均报错。可用 `Declare<Type>Ident` 省略类型参数：`DeclareStringIdent`、`DeclareInt64Ident`、`DeclareUint64Ident`、`DeclareFloat64Ident`、`DeclareBoolIdent`、`DeclareDateTimeIdent`、`DeclareDateIdent`，均支持 `WithOperators`。字符串使用双引号和 JSON 转义，比较右侧只能是字面量。
+`DeclareIdent` 注册过滤字段白名单；未知字段、非法类型和重复注册均报错。可用 `Declare<Type>Ident` 省略类型参数：`DeclareStringIdent`、`DeclareInt64Ident`、`DeclareUint64Ident`、`DeclareFloat64Ident`、`DeclareBoolIdent`、`DeclareDateTimeIdent`、`DeclareDateIdent`，均支持 `WithOperators`、`WithValues` / `With*Values`、`WithColumn` 等字段选项。字符串使用双引号和 JSON 转义，比较右侧只能是字面量。
 
 | 类型 | 支持操作 |
 | --- | --- |
@@ -91,14 +91,14 @@ name : "ali" AND between(age, 18, 60) AND in(status, "active", "pending")
 
 ```go
 lite.DeclareStringIdent("name",
-    lite.WithOperators(lite.OpEqual|lite.OpHasPrefix)),
+    lite.WithOperators(lite.OpEq|lite.OpHasPrefix)),
 lite.DeclareInt64Ident("age",
-    lite.WithOperators(lite.OpGreaterEqual|lite.OpLess)),
+    lite.WithOperators(lite.OpGte|lite.OpLt)),
 lite.DeclareInt64Ident("score",
     lite.WithOperators(lite.OpRange)),
 ```
 
-操作位码常量为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpIn`、`OpBetween`，内置组合掩码 `OpDiscrete`（`OpEqual|OpNotEqual|OpIn`）、`OpCompare`（`<`、`<=`、`>`、`>=`）、`OpRange`（`OpCompare|OpBetween`），以及以下字符串操作：
+操作位码常量为 `OpEq`、`OpNeq`、`OpLt`、`OpLte`、`OpGt`、`OpGte`、`OpIn`、`OpBetween`，内置组合掩码 `OpDiscrete`（`OpEq|OpNeq|OpIn`）、`OpCompare`（`<`、`<=`、`>`、`>=`）、`OpRange`（`OpCompare|OpBetween`），以及以下字符串操作：
 
 | 配置 | 查询输入 | LIKE 参数 |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ lite.DeclareInt64Ident("score",
 
 ```go
 lite.DeclareIdent("status", lite.TypeInt64,
-    lite.WithOperators(lite.OpEqual|lite.OpNotEqual),
+    lite.WithOperators(lite.OpEq|lite.OpNeq),
     lite.WithIntValues(StatusPending, StatusActive, StatusDisabled),
 )
 lite.DeclareStringIdent("method",
@@ -122,7 +122,7 @@ lite.DeclareStringIdent("method",
 )
 ```
 
-配置枚举白名单时，同一字段仅允许配置一次且集合不能为空；值类型与字段声明类型不匹配或用于其他类型字段时在 `NewDeclarations` 阶段报错。默认允许操作收敛为 `OpEqual`、`OpNotEqual`、`OpIn`，显式配置范围、`between` 或 `:` 等非离散操作也会在初始化时报错；查询传入不在白名单中的值返回 `KindValue` 错误。
+配置枚举白名单时，同一字段仅允许配置一次且集合不能为空；值类型与字段声明类型不匹配或用于其他类型字段时在 `NewDeclarations` 阶段报错。默认允许操作收敛为 `OpEq`、`OpNeq`、`OpIn`，显式配置范围、`between` 或 `:` 等非离散操作也会在初始化时报错；查询传入不在白名单中的值返回 `KindValue` 错误。
 
 规则限制：
 

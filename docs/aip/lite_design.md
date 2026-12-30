@@ -201,7 +201,7 @@ lite.DeclareIdent("email", lite.TypeString, lite.WithOperators(lite.OpHasSuffix)
 
 - 仅 String 字段可以注册 OpHas、OpHasPrefix、OpHasSuffix，其他类型均拒绝。
 - 未指定 WithOperators 时 `:` 使用 OpHas，执行包含匹配；前缀和后缀替换该字段 `:` 的含义，不是客户端可以额外选择的操作。
-- 同一字段最多选择一种 `:` 操作，重复同一操作会去重，不同操作混用时报错。
+- 同一字段最多选择一种 `:` 操作，多种 has 操作按位组合时在构造时报错。
 - 模式只影响 `:`，不影响 `=`、`!=` 和 `in(...)` 的精确匹配语义。
 - 后端负责在接口文档中说明各字段的匹配模式，同一字段在同一 Declarations 中只有一种模式。
 - 三种后端操作对应相同的客户端语法 `:`，请求不能指定 `:prefix` 或 `:suffix`。解析时将 `:` 转换为字段注册的操作标识，随 Filter 传给数据库适配器，无需额外的 MatchMode。
@@ -291,20 +291,20 @@ created_at >= "2026-12-08 00:00:00" AND created_at < "2026-12-09 00:00:00"
 ```go
 declarations, err := lite.NewDeclarations(
     lite.DeclareIdent("name", lite.TypeString,
-        lite.WithOperators(lite.OpEqual|lite.OpHasPrefix)),
+        lite.WithOperators(lite.OpEq|lite.OpHasPrefix)),
     lite.DeclareIdent("age", lite.TypeInt64,
-        lite.WithOperators(lite.OpGreaterEqual|lite.OpLessEqual)),
+        lite.WithOperators(lite.OpGte|lite.OpLte)),
     lite.DeclareIdent("created_at", lite.TypeDateTime,
         lite.WithOperators(lite.OpBetween)),
     lite.DeclareIdent("status", lite.TypeInt64,
-        lite.WithOperators(lite.OpEqual|lite.OpNotEqual),
+        lite.WithOperators(lite.OpEq|lite.OpNeq),
         lite.WithIntValues(StatusPending, StatusActive, StatusDisabled)),
     lite.DeclareStringIdent("question", lite.WithColumn("title")),
 )
 ```
 
 - `WithOperators(operators Operator) IdentOption` 以非零 `uint16` 位掩码显式替换该字段的默认操作集合，不与默认集合合并。
-- 可注册的操作位码为 `OpEqual`、`OpNotEqual`、`OpLess`、`OpLessEqual`、`OpGreater`、`OpGreaterEqual`、`OpHas`、`OpHasPrefix`、`OpHasSuffix`、`OpIn`、`OpBetween`，并提供组合预设 `OpDiscrete`（`OpEqual|OpNotEqual|OpIn`）、`OpCompare`（`<`、`<=`、`>`、`>=`）、`OpRange`（`OpCompare|OpBetween`），仍受上表字段类型约束。
+- 可注册的操作位码为 `OpEq`、`OpNeq`、`OpLt`、`OpLte`、`OpGt`、`OpGte`、`OpHas`、`OpHasPrefix`、`OpHasSuffix`、`OpIn`、`OpBetween`，并提供组合预设 `OpDiscrete`（`OpEq|OpNeq|OpIn`）、`OpCompare`（`<`、`<=`、`>`、`>=`）、`OpRange`（`OpCompare|OpBetween`），仍受上表字段类型约束。
 - 省略该选项开放类型支持的全部操作；传入 `0`、未知位、重复配置 `WithOperators` 或类型不支持的操作，均在 `NewDeclarations` 构造时 fail-fast 报错。
 - 非字符串字段不能注册任意一种 has 操作；多种 has 操作按位组合时在构造时拒绝。
 - `WithValues(values ...any)` 及泛型辅助选项 `WithStringValues`、`WithIntValues`、`WithUintValues` 为 `TypeString`、`TypeInt64`、`TypeUint64` 字段配置非空离散枚举白名单：单次配置、去重、值类型必须匹配声明类型；启用后默认允许操作收敛为 `OpDiscrete`，显式配置范围、`between` 或 `:` 在构造时报错；查询传入白名单外的值返回 `KindValue`。
@@ -440,8 +440,10 @@ Declarations、DeclarationOption、NewDeclarations、DeclareIdent 采用与 stan
 Filter
   └─ Conditions[]（固定为 AND）
        ├─ Field
+       ├─ Column（可选，来自 WithColumn）
+       ├─ Type
        ├─ Operator
-       └─ TypedValues[]
+       └─ Values[]
 ```
 
 普通比较及 `:` 各有一个值，`in` 有一个或多个值。`between` 解析后展开为 `>=` 和 `<=` 两个条件，每个条件一个值。操作符使用封闭枚举，has 的匹配方式由三种操作标识区分，值使用经过校验的类型化表示。不在解析阶段预先转义或添加 SQL `%`；数据库适配器负责根据操作生成具体模式。无需通用表达式树、通配符片段、宏重写或通用函数注册机制。
@@ -464,12 +466,12 @@ Filter 仍保留按输入顺序排列的扁平条件，双侧范围生成两个�
 aip/lite/
   go.mod
   go.sum
-  design.md
+  README.md
   defaults.go
   declarations.go
   date.go
   lexer.go
-  declarations.go
+  parser.go
   filter.go
   errors.go
   options.go
@@ -477,6 +479,8 @@ aip/lite/
   dialect/gorm/
     filter.go
     fields.go
+    functions.go
+    order.go
 ```
 
 `lite` 包自身不导入 GORM、CEL 或上游 filtering 包。GORM 依赖只出现在适配器中，模块的 go.mod 仅保留适配器及测试所需依赖。standard 的上游 AIP 和 Protobuf 依赖由其独立模块维护。
@@ -495,9 +499,8 @@ aip/lite/
 
 - 所有值通过绑定参数传入，不拼接用户值。
 - 时间值直接绑定为 `time.Time`，不依赖数据库将原始字符串隐式转换为时间。
-- 字段映射按公开字段的完整名称查找，不进行前缀映射。
+- 字段映射按公开字段的完整名称查找，不进行前缀映射；列解析优先级为适配器 `FieldMap` > 声明期 `WithColumn` > 公开字段名，列名验证后用 GORM 标识符引用。
 - 匹配模式由解析时的公开字段配置决定；列名映射不改变模式，适配器不提供覆盖模式的开关。
-- 未映射字段沿用公开名称；列名验证后用 GORM 标识符引用。
 - 字段映射不是白名单，允许查询的字段由 DeclareIdent 注册决定。
 - 空过滤条件不增加 WHERE。
 - 先完成所有条件的转换，再附加 WHERE；转换失败写入 `db.Error`，不跳过错误条件。
@@ -528,7 +531,7 @@ total, err := litegorm.FindByPage(db.Model(&User{}), &users,
 
 ## 9. 限制与错误
 
-建议提供 `WithLimits(Limits)` 配置入口，默认限制如下：
+通过 `WithLimits(Limits)` 配置解析与参数数量限制，默认限制如下：
 
 | 项目 | 默认值 |
 | --- | --- |
@@ -559,10 +562,10 @@ total, err := litegorm.FindByPage(db.Model(&User{}), &users,
 通过公开解析入口和真实数据库查询验证行为：
 
 - 等值、范围、布尔比较及多条件 AND。
-- 各类型默认全部操作注册、显式子集覆盖、显式空白名单、操作重复去重、重复配置与无效操作的构造错误。
+- 各类型默认全部操作注册、显式位掩码子集覆盖、零值掩码（`0`）、未知位、重复配置与类型不支持操作的构造错误。
 - 原始比较、in 和 between 的白名单检查，函数名与比较符错误位置，以及拒绝操作时不产生部分过滤结果。
 - between 与原始上下界分别授权，验证展开前检查防止绕过；白名单与字段匹配模式、时间规则、字段冲突及区间校验共同生效。
-- 字段选项和操作切片复制、声明复用、不同字段权限隔离和并发构造/解析安全。
+- 字段选项与枚举值切片复制、声明复用、不同字段权限隔离和并发构造/解析安全。
 - 数字和时间的合法双侧范围、上下界顺序互换、相同端点双闭合，以及不同端点的全部开闭组合。
 - 同字段等值与范围混用、重复下界、重复上界、相同条件重复、多个不等值、包含与等值混用，以及 in 与其他条件混用均报错。
 - 下界大于上界、相同端点未同时包含时返回区间错误；整数极值比较不溢出，大整数不因 Float64 转换丢失精度。
@@ -579,7 +582,7 @@ total, err := litegorm.FindByPage(db.Model(&User{}), &users,
 - `*` 在等值、三种字符串匹配模式及 in 中均保持字面量语义。
 - 默认包含、前缀、后缀模式及单条查询混用不同字段模式的结果。
 - `%`、`_`、`!` 在三种匹配模式下的转义，以及 SQL 值参数化。
-- 字符串声明的默认 OpHas、显式三种 has 操作，以及非字符串字段指定 has 操作、未知操作、多种 has 操作混用和重复声明的构造错误；重复相同 has 操作去重。
+- 字符串声明的默认 OpHas、显式三种 has 操作，以及非字符串字段指定 has 操作、未知操作位、多种 has 操作混用和重复声明的构造错误。
 - 模式配置只影响 `:`，等值、不等值和 in 仍执行精确匹配。
 - 空匹配值在三种模式下的查询结果及 NULL 行处理。
 - in 的非空要求、数量限制、类型一致性和精确匹配。
@@ -593,7 +596,7 @@ total, err := litegorm.FindByPage(db.Model(&User{}), &users,
 - 全局时间配置替换默认日期时间布局，不执行其他日期时间格式回退但保留 ISO 日期兼容；空布局、nil 时区及重复全局配置的错误。
 - 多个 TypeDateTime 字段在比较、in 和 between 中统一使用全局布局和时区，配置顺序无关、跨声明集合互不影响、并发构造/解析安全，未配置集合继续使用 RFC3339/UTC。
 - 同一时间规则应用于等值、范围及 in 全部候选值，并保持字符串字段行为不变。
-- 字段注册 option 的复用、匹配参数在声明时取值且不受调用方切片后续修改影响、配置独立性、重复注册和非法声明校验、时间 options 顺序无关、空字段注册，以及并发解析和 Filter 不可变性。
+- 字段注册 option 的复用、枚举值切片和排序字段列表在声明时复制且不受调用方后续修改影响、配置独立性、重复注册和非法声明校验、时间 options 顺序无关、空字段注册，以及并发解析和 Filter 不可变性。
 - 字段映射、空过滤条件和转换失败时的错误传播。
 - 排序字段映射、方向、分页默认值和上限、稳定排序、GORM 从 dest 推断 Model、空页总数，以及使用新查询链时各次分页结果的独立性。
 - fuzz 解析入口，验证任意输入不 panic、不产生可执行的部分结果。

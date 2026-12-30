@@ -256,7 +256,7 @@ func WithColumn(column string) IdentOption {
 }
 
 // WithOperators explicitly replaces a field's default allowed operations with
-// the given non-zero operator bitmask (e.g. OpEqual | OpNotEqual or OpRange).
+// the given non-zero operator bitmask (e.g. OpEq | OpNeq or OpRange).
 // Passing 0 or multiple WithOperators options on one field is rejected. String
 // fields may choose only one of OpHas, OpHasPrefix and OpHasSuffix for ':'.
 func WithOperators(operators Operator) IdentOption {
@@ -279,7 +279,7 @@ func WithOperators(operators Operator) IdentOption {
 // or passing an empty set is rejected.
 //
 // When allowed values are configured, the field's default allowed operations
-// narrow to OpEqual, OpNotEqual and OpIn, and non-discrete operations (range,
+// narrow to OpEq, OpNeq and OpIn, and non-discrete operations (range,
 // between and ':') are rejected.
 func WithValues(values ...any) IdentOption {
 	values = slices.Clone(values)

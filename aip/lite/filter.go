@@ -19,20 +19,20 @@ const (
 )
 
 const (
-	OpEqual Operator = 1 << iota
-	OpNotEqual
-	OpLess
-	OpLessEqual
-	OpGreater
-	OpGreaterEqual
+	OpEq Operator = 1 << iota
+	OpNeq
+	OpLt
+	OpLte
+	OpGt
+	OpGte
 	OpHas
 	OpHasPrefix
 	OpHasSuffix
 	OpIn
 	OpBetween
 
-	OpDiscrete = OpEqual | OpNotEqual | OpIn
-	OpCompare  = OpLess | OpLessEqual | OpGreater | OpGreaterEqual
+	OpDiscrete = OpEq | OpNeq | OpIn
+	OpCompare  = OpLt | OpLte | OpGt | OpGte
 	OpRange    = OpCompare | OpBetween
 
 	opHasMask = OpHas | OpHasPrefix | OpHasSuffix
@@ -45,12 +45,12 @@ var operatorNames = []struct {
 	op   Operator
 	name string
 }{
-	{OpEqual, "="},
-	{OpNotEqual, "!="},
-	{OpLess, "<"},
-	{OpLessEqual, "<="},
-	{OpGreater, ">"},
-	{OpGreaterEqual, ">="},
+	{OpEq, "="},
+	{OpNeq, "!="},
+	{OpLt, "<"},
+	{OpLte, "<="},
+	{OpGt, ">"},
+	{OpGte, ">="},
 	{OpHas, ":"},
 	{OpHasPrefix, ":prefix"},
 	{OpHasSuffix, ":suffix"},
@@ -66,7 +66,7 @@ type Type uint8
 // and presets (OpDiscrete, OpCompare, OpRange) may be passed to WithOperators.
 //
 // OpBetween is used for registration; parsed between calls are expanded to
-// OpGreaterEqual and OpLessEqual. OpHasPrefix and OpHasSuffix are backend
+// OpGte and OpLte. OpHasPrefix and OpHasSuffix are backend
 // variants of the ':' syntax, chosen during field registration and preserved
 // in parsed conditions.
 type Operator uint16

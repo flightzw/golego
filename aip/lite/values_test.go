@@ -113,7 +113,7 @@ func TestFieldAllowedValues(t *testing.T) {
 func TestAllowedValuesWithOperatorOverrides(t *testing.T) {
 	declarations, err := lite.NewDeclarations(
 		lite.DeclareIdent("status", lite.TypeInt64,
-			lite.WithOperators(lite.OpEqual|lite.OpNotEqual),
+			lite.WithOperators(lite.OpEq|lite.OpNeq),
 			lite.WithIntValues(accountStatusWaitActivation, accountStatusNormal),
 		),
 		lite.DeclareStringIdent("method",
@@ -181,10 +181,10 @@ func TestAllowedValuesConfigurationValidation(t *testing.T) {
 		lite.DeclareStringIdent("method", lite.WithIntValues(accountStatusNormal)),
 		lite.DeclareStringIdent("method", lite.WithValues(httpMethodGet)),
 		// Non-discrete operators rejected with allowed values (regardless of option order)
-		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpGreater)),
-		lite.DeclareInt64Ident("status", lite.WithOperators(lite.OpGreaterEqual), lite.WithValues(int64(1))),
-		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpLess)),
-		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpLessEqual)),
+		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpGt)),
+		lite.DeclareInt64Ident("status", lite.WithOperators(lite.OpGte), lite.WithValues(int64(1))),
+		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpLt)),
+		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpLte)),
 		lite.DeclareInt64Ident("status", lite.WithValues(int64(1)), lite.WithOperators(lite.OpBetween)),
 		lite.DeclareUint64Ident("level", lite.WithOperators(lite.OpBetween), lite.WithUintValues(roleLevelAdmin)),
 		lite.DeclareStringIdent("method", lite.WithStringValues(httpMethodGet), lite.WithOperators(lite.OpHas)),

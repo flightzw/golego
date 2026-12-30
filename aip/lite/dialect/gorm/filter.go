@@ -57,17 +57,17 @@ func translate(condition lite.Condition, fields FieldMap) (clause.Expression, er
 	}
 	comparison := clause.Eq{Column: c, Value: condition.Values[0]}
 	switch condition.Operator {
-	case lite.OpEqual:
+	case lite.OpEq:
 		return comparison, nil
-	case lite.OpNotEqual:
+	case lite.OpNeq:
 		return clause.Neq(comparison), nil
-	case lite.OpLess:
+	case lite.OpLt:
 		return clause.Lt(comparison), nil
-	case lite.OpLessEqual:
+	case lite.OpLte:
 		return clause.Lte(comparison), nil
-	case lite.OpGreater:
+	case lite.OpGt:
 		return clause.Gt(comparison), nil
-	case lite.OpGreaterEqual:
+	case lite.OpGte:
 		return clause.Gte(comparison), nil
 	case lite.OpIn:
 		return clause.IN{Column: c, Values: condition.Values}, nil
